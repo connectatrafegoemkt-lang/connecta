@@ -85,3 +85,40 @@ describe("área e Instagram na planilha", () => {
     expect(leads.map((l) => [l.area, l.instagram])).toEqual([["Trabalhista", "dra.ana"], ["Família", "bia_adv"], ["Cível", undefined]]);
   });
 });
+
+describe("lista de empresas (CNPJ)", () => {
+  const csv = [
+    "CNPJ,Razão Social,Nome Fantasia,Situação,Natureza Jurídica,Ramo de Atividade (CNAE),Endereço,Telefone,E-mail,Opção pelo Simples Nacional (Optante ou Não),Opção pelo MEI (Sim ou Não),Sócio(s)",
+    '58950000177,LESSA E ASSAD RUPP ADVOGADOS ASSOCIADOS,,Ativa,2232 - Sociedade Simples Pura,6911701 - Serviços advocatícios,"RUA PRINCESA IZABEL 238, 238, EDIF  PRINCIPE            SALA  111, CENTRO, JOINVILLE, SC, CEP 89201904",4730251231,LESSAADVOGADOS@TERRA.COM.BR,Optante,Não,CYNTHIA MARIA PINTO DA LUZ - Sócio-Administrador | PETRA LESSA - Sócio-Administrador',
+    '104960000100,NOVA FORMA CENTRO DE ESTETICA LTDA,Nova Forma,Ativa,2062 - LTDA,9602502 - Atividades de estética,"RUA 2448, 398, CENTRO, BALNEARIO CAMBORIU, SC, CEP 88330398",4799103882,NOVAFORMABC@HOTMAIL.COM,,,ANA RUBIA - Sócio-Administrador',
+  ].join("\n");
+
+  it("importa sem coluna Nome: usa Nome Fantasia ou Razão Social", () => {
+    const { leads, error } = sheetToLeads(csv);
+    expect(error).toBeUndefined();
+    expect(leads).toHaveLength(2);
+    expect(leads[0]).toMatchObject({
+      name: "LESSA E ASSAD RUPP ADVOGADOS ASSOCIADOS",
+      phone: "554730251231",
+      email: "lessaadvogados@terra.com.br",
+      niche: "Serviços advocatícios",
+      city: "Joinville/SC",
+    });
+    expect(leads[0]!.company).toBeUndefined(); // igual ao nome
+    expect(leads[0]!.notes).toContain("CNPJ: 58950000177");
+    expect(leads[0]!.notes).toContain("Sócios: CYNTHIA MARIA PINTO DA LUZ");
+    expect(leads[1]).toMatchObject({ name: "Nova Forma", company: "NOVA FORMA CENTRO DE ESTETICA LTDA", city: "Balneario Camboriu/SC" });
+  });
+});
+
+describe("telefones e nomes de MEI", () => {
+  it("célula com dois telefones: o primeiro vira o WhatsApp, o resto vai para as observações", async () => {
+    const { phonesOf } = await import("@/shared/sheets");
+    expect(phonesOf("4130353858 / 4130351833")).toEqual(["554130353858", "554130351833"]);
+    expect(phonesOf("4130353858 / 4130353858")).toEqual(["554130353858"]);
+    expect(phonesOf("(47) 99999-8888")).toEqual(["5547999998888"]);
+    const { leads } = sheetToLeads("Razão Social,Telefone\n00.255.685 ROSA MIRACI DOS SANTOS,4130353858 / 4130351833\n");
+    expect(leads[0]).toMatchObject({ name: "ROSA MIRACI DOS SANTOS", phone: "554130353858", company: "00.255.685 ROSA MIRACI DOS SANTOS" });
+    expect(leads[0]!.notes).toContain("Outros telefones: 554130351833");
+  });
+});
