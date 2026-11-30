@@ -6,12 +6,53 @@ import { normalizeInstagram } from "./prospects";
  * linhas em leads.
  */
 
-/** Extrai id e aba (gid) de um link do Google Sheets. */
-export function parseSheetUrl(url: string): { sheetId: string; gid: string } | null {
-  const m = /^https:\/\/docs\.google\.com\/spreadsheets\/d\/([A-Za-z0-9_-]{20,100})(?:[/?#].*)?$/.exec(url.trim());
+/**
+ * Extrai id e aba (gid) de um link do Google Sheets. Aceita também links com
+ * a conta no caminho (".../spreadsheets/u/1/d/<id>/..."). `hasGid` diz se o
+ * link trazia a aba; `officeFile` indica arquivo do Excel aberto no Google
+ * (rtpof=true), que o Google não exporta como CSV.
+ */
+export function parseSheetUrl(url: string): { sheetId: string; gid: string; hasGid: boolean; officeFile: boolean } | null {
+  const m = /^https:\/\/docs\.google\.com\/spreadsheets\/(?:u\/\d{1,2}\/)?d\/([A-Za-z0-9_-]{20,100})(?:[/?#].*)?$/.exec(url.trim());
   if (!m) return null;
-  const gid = /[#?&]gid=([0-9]{1,15})/.exec(url)?.[1] ?? "0";
-  return { sheetId: m[1]!, gid };
+  const g = /[#?&]gid=([0-9]{1,15})/.exec(url)?.[1];
+  return { sheetId: m[1]!, gid: g ?? "0", hasGid: g !== undefined, officeFile: /[?&]rtpof=true/.test(url) };
+}
+
+/** Página pública de visualização (lista as abas com seus gids). Montada aqui, nunca vinda do usuário. */
+export function sheetHtmlViewUrl(sheetId: string): string {
+  if (!/^[A-Za-z0-9_-]{20,100}$/.test(sheetId)) throw new Error("planilha inválida");
+  return `https://docs.google.com/spreadsheets/d/${sheetId}/htmlview`;
+}
+
+const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'", nbsp: " " };
+function decodeHtml(t: string): string {
+  return t
+    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
+    .replace(/&([a-z0-9#]+);/gi, (all, k) => ENTITIES[k] ?? all);
+}
+
+/** Abas (gid e nome) a partir da página htmlview do Google Sheets. */
+export function parseSheetTabs(html: string): { gid: string; name: string }[] {
+  const out: { gid: string; name: string }[] = [];
+  const seen = new Set<string>();
+  const re = /id="sheet-button-(\d{1,15})"[^>]*>([\s\S]*?)<\/li>/g;
+  for (let m = re.exec(html); m; m = re.exec(html)) {
+    const name = decodeHtml(m[2]!.replace(/<[^>]*>/g, "")).replace(/\s+/g, " ").trim();
+    if (!name || seen.has(m[1]!)) continue;
+    seen.add(m[1]!);
+    out.push({ gid: m[1]!, name: name.slice(0, 100) });
+  }
+  return out;
+}
+
+const normTab = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+
+/** Acha a aba pelo nome (sem diferenciar maiúsculas e acentos). */
+export function findTab(tabs: { gid: string; name: string }[], name: string): { gid: string; name: string } | null {
+  const n = normTab(name);
+  return tabs.find((t) => normTab(t.name) === n) ?? null;
 }
 
 /** URL fixa de exportação em CSV (host e caminho montados aqui, nunca vindos do usuário). */

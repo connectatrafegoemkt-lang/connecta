@@ -2,7 +2,7 @@ import "server-only";
 import type { PlatformContext } from "./platform";
 import { badRequest, fromDbError, notFound } from "./errors";
 import type { ImportRow } from "@/shared/prospects";
-import { parseSheetUrl, sheetCsvUrl, sheetToLeads, type SheetLead } from "@/shared/sheets";
+import { findTab, parseSheetTabs, parseSheetUrl, sheetCsvUrl, sheetHtmlViewUrl, sheetToLeads, type SheetLead } from "@/shared/sheets";
 import type { ProspectInput, ProspectLogInput } from "./validation";
 
 /**
@@ -87,6 +87,7 @@ export async function importProspects(p: PlatformContext, rows: ImportRow[]): Pr
 
 // ---------------------------------------------------------------------------
 // Google Sheets → Prospecção
+const MAX_CSV_BYTES = 3 * 1024 * 1024;
 // ---------------------------------------------------------------------------
 
 export interface SheetSource {
@@ -107,17 +108,55 @@ export async function listSheetSources(p: PlatformContext): Promise<SheetSource[
   return (data ?? []) as SheetSource[];
 }
 
-export async function addSheetSource(p: PlatformContext, input: { name: string; url: string; source?: string | null }) {
+const SHARE_MSG = 'Não consegui abrir a planilha: ela não está aberta para leitura. No Google Sheets, clique em Compartilhar → "Qualquer pessoa com o link" → Leitor.';
+const OFFICE_MSG =
+  "Essa planilha é um arquivo do Excel (.xlsx) aberto no Google, e o Google não deixa ler esse tipo de arquivo. No Google Sheets, vá em Arquivo → Salvar como Planilhas Google e conecte o link da planilha nova.";
+const TAB_MSG = 'Não encontrei essa aba na planilha. Escreva o nome da aba no campo "Aba" (ex.: Página2) e conecte de novo.';
+
+/** Abas da planilha (gid + nome), lidas da página pública htmlview. null = não deu para ler. */
+async function fetchSheetTabs(sheetId: string): Promise<{ gid: string; name: string }[] | null> {
+  try {
+    const res = await fetch(sheetHtmlViewUrl(sheetId), { redirect: "follow", signal: AbortSignal.timeout(12_000), cache: "no-store" });
+    if (!res.ok || /accounts\.google\.com/.test(res.url)) return null;
+    const html = await readCapped(res, 4 * 1024 * 1024);
+    const tabs = parseSheetTabs(html);
+    return tabs.length ? tabs : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function addSheetSource(p: PlatformContext, input: { name: string; url: string; source?: string | null; tab?: string | null }) {
   const parsed = parseSheetUrl(input.url);
   if (!parsed) throw badRequest("Link inválido. Copie o link da planilha do Google Sheets (docs.google.com/spreadsheets/...).");
+  if (parsed.officeFile) throw badRequest(OFFICE_MSG);
+  let gid = parsed.gid;
+  const tab = input.tab?.trim();
+  if (tab) {
+    // aba pelo nome (no celular o link não traz o código da aba)
+    const tabs = await fetchSheetTabs(parsed.sheetId);
+    if (!tabs) throw badRequest('Não consegui ler as abas da planilha. Confira se ela está em Compartilhar → "Qualquer pessoa com o link" → Leitor.');
+    const found = findTab(tabs, tab);
+    if (!found) throw badRequest(`Não achei a aba "${tab}". Abas desta planilha: ${tabs.map((t) => t.name).join(", ")}.`);
+    gid = found.gid;
+  } else if (!parsed.hasGid) {
+    // link sem aba: usa a primeira aba de verdade (nem sempre é a de código 0)
+    const tabs = await fetchSheetTabs(parsed.sheetId);
+    if (tabs?.[0]) gid = tabs[0].gid;
+  }
   const { data, error } = await p.supabase.rpc("platform_sheet_source_add", {
     p_name: input.name,
     p_sheet_id: parsed.sheetId,
-    p_gid: parsed.gid,
+    p_gid: gid,
     p_source_label: input.source ?? null,
   });
   if (error) {
-    if (error.code === "23505") throw badRequest("Essa planilha (aba) já está conectada.");
+    if (error.code === "23505")
+      throw badRequest(
+        tab || parsed.hasGid
+          ? "Essa aba já está conectada."
+          : 'Essa planilha já está conectada. Para conectar outra aba, escreva o nome dela no campo "Aba".',
+      );
     throw dbError(error);
   }
   return data as string;
@@ -128,21 +167,32 @@ export async function deleteSheetSource(p: PlatformContext, id: string) {
   if (error) throw dbError(error);
 }
 
-const MAX_CSV_BYTES = 3 * 1024 * 1024;
+async function readCapped(res: Response, max: number): Promise<string> {
+  const len = Number(res.headers.get("content-length") ?? 0);
+  if (len > max) throw new Error("Planilha grande demais (máximo 3 MB).");
+  const text = await res.text();
+  if (text.length > max) throw new Error("Planilha grande demais (máximo 3 MB).");
+  return text;
+}
 
-/** Baixa a planilha como CSV (só docs.google.com, com tempo e tamanho limitados). */
-async function fetchSheetCsv(sheetId: string, gid: string): Promise<string> {
+/** Baixa a aba como CSV (só docs.google.com, com tempo e tamanho limitados) e explica o motivo exato se falhar. */
+async function fetchSheetCsv(sheetId: string, gid: string, retry = true): Promise<string> {
   const res = await fetch(sheetCsvUrl(sheetId, gid), { redirect: "follow", signal: AbortSignal.timeout(12_000), cache: "no-store" });
   const type = res.headers.get("content-type") ?? "";
-  if (res.status === 401 || res.status === 403 || res.status === 404 || type.includes("text/html")) {
-    throw new Error('Não consegui abrir a planilha. No Google Sheets, clique em Compartilhar → "Qualquer pessoa com o link" → Leitor.');
+  if (/accounts\.google\.com/.test(res.url) || res.status === 401 || res.status === 403) throw new Error(SHARE_MSG);
+  if (res.status === 400) {
+    // aba "0" não existe (link sem aba): tenta a primeira aba de verdade
+    if (retry && gid === "0") {
+      const first = (await fetchSheetTabs(sheetId))?.[0];
+      if (first && first.gid !== "0") return fetchSheetCsv(sheetId, first.gid, false);
+    }
+    throw new Error(TAB_MSG);
   }
+  if (res.status === 404)
+    throw new Error("Não encontrei a planilha. Confira o link. Se for um arquivo do Excel (.xlsx), salve como Planilhas Google (Arquivo → Salvar como Planilhas Google) e conecte o link novo.");
+  if (type.includes("text/html")) throw new Error(`${SHARE_MSG} Se ela já estiver assim, pode ser um arquivo do Excel (.xlsx): salve como Planilhas Google (Arquivo → Salvar como Planilhas Google).`);
   if (!res.ok) throw new Error(`O Google respondeu com erro ${res.status}. Tente de novo em alguns minutos.`);
-  const len = Number(res.headers.get("content-length") ?? 0);
-  if (len > MAX_CSV_BYTES) throw new Error("Planilha grande demais (máximo 3 MB).");
-  const text = await res.text();
-  if (text.length > MAX_CSV_BYTES) throw new Error("Planilha grande demais (máximo 3 MB).");
-  return text;
+  return readCapped(res, MAX_CSV_BYTES);
 }
 
 /** Lê a planilha e importa as linhas novas. Devolve quantas leads entraram. */
