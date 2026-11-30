@@ -99,20 +99,41 @@ export function parseCsv(text: string): string[][] {
 const norm = (s: string) =>
   s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
-type Field = "name" | "phone" | "email" | "company" | "city" | "niche" | "area" | "instagram" | "source" | "notes";
+type Field = "name" | "phone" | "email" | "company" | "city" | "niche" | "area" | "instagram" | "source" | "notes" | "address" | "cnpj" | "partners";
 
 const HEADERS: Record<Field, string[]> = {
-  name: ["nome", "name", "nome completo", "lead", "cliente", "contato", "responsavel", "advogado", "advogada"],
+  name: ["nome", "name", "nome completo", "lead", "cliente", "contato", "responsavel", "advogado", "advogada", "nome fantasia", "fantasia"],
   phone: ["telefone", "whatsapp", "whats", "celular", "fone", "phone", "telefone whatsapp", "numero", "contato whatsapp", "tel"],
   email: ["email", "e mail", "mail"],
   company: ["empresa", "escritorio", "company", "razao social", "nome do escritorio", "negocio"],
   city: ["cidade", "city", "municipio", "cidade uf", "local"],
-  niche: ["nicho", "segmento", "ramo"],
+  niche: ["nicho", "segmento", "ramo", "ramo de atividade", "ramo de atividade cnae", "atividade", "atividade principal", "cnae", "cnae principal"],
   area: ["area", "area de atuacao", "atuacao", "especialidade", "area do direito"],
   instagram: ["instagram", "insta", "perfil instagram", "ig"],
   source: ["origem", "fonte", "source", "canal"],
   notes: ["observacoes", "observacao", "obs", "notas", "notes", "anotacoes", "comentarios"],
+  // listas de empresas (CNPJ): viram cidade e observações da lead
+  address: ["endereco", "endereco completo", "logradouro"],
+  cnpj: ["cnpj"],
+  partners: ["socio s", "socios", "socio", "quadro societario", "socios administradores"],
 };
+
+/** "6911701 - Serviços advocatícios" → "Serviços advocatícios" */
+function stripCode(v: string): string {
+  return v.replace(/^\s*\d[\d./-]*\s*[-–:]\s*/, "").trim();
+}
+
+const titleCase = (t: string) => t.toLowerCase().replace(/(^|[\s'-])(\p{L})/gu, (_, a: string, b: string) => a + b.toUpperCase());
+
+/** Cidade/UF a partir de um endereço "..., JOINVILLE, SC, CEP 89201904". */
+export function cityFromAddress(addr: string): string | undefined {
+  const parts = addr.split(",").map((x) => x.trim()).filter(Boolean);
+  const ufAt = parts.findIndex((x, i) => i > 0 && /^[A-Za-z]{2}$/.test(x));
+  if (ufAt < 1) return undefined;
+  const city = parts[ufAt - 1]!;
+  if (!/\p{L}/u.test(city) || /\d/.test(city)) return undefined;
+  return `${titleCase(city)}/${parts[ufAt]!.toUpperCase()}`.slice(0, 120);
+}
 
 /** Descobre qual coluna é qual pelo cabeçalho (1ª linha). */
 export function mapHeader(header: string[]): Partial<Record<Field, number>> {
@@ -148,10 +169,29 @@ function instagramOf(v: string | undefined): string | undefined {
   }
 }
 
-function phoneOf(v: string): string | undefined {
+function onePhone(v: string): string | undefined {
   let d = v.replace(/\D/g, "");
   if (d.length === 10 || d.length === 11) d = `55${d}`;
   return /^[0-9]{12,15}$/.test(d) ? d : undefined;
+}
+
+/** Telefones de uma célula ("4130353858 / 4130351833", "x; y", "x e y"). */
+export function phonesOf(v: string): string[] {
+  const out: string[] = [];
+  for (const part of v.split(/\s*(?:[/;,|]|\se\s|\sou\s)\s*/i)) {
+    const p = onePhone(part);
+    if (p && !out.includes(p)) out.push(p);
+  }
+  if (!out.length) {
+    const whole = onePhone(v);
+    if (whole) out.push(whole);
+  }
+  return out;
+}
+
+/** "00.255.685 ROSA MIRACI" (MEI com o CNPJ no nome) → "ROSA MIRACI" */
+function cleanCompanyName(v: string): string {
+  return v.replace(/^\d{2}\.\d{3}\.\d{3}(?:\/\d{4}-\d{2})?\s+/, "").trim() || v;
 }
 
 /**
@@ -162,8 +202,8 @@ export function sheetToLeads(csv: string): { leads: SheetLead[]; error?: string;
   const rows = parseCsv(csv);
   if (rows.length === 0) return { leads: [], skipped: 0, error: "A planilha está vazia." };
   const cols = mapHeader(rows[0]!);
-  if (cols.name === undefined) {
-    return { leads: [], skipped: 0, error: 'Não achei a coluna "Nome" na primeira linha da planilha.' };
+  if (cols.name === undefined && cols.company === undefined) {
+    return { leads: [], skipped: 0, error: 'Não achei a coluna "Nome" (ou "Razão Social"/"Empresa") na primeira linha da planilha.' };
   }
   const get = (r: string[], f: Field, max: number) => {
     const i = cols[f];
@@ -174,16 +214,30 @@ export function sheetToLeads(csv: string): { leads: SheetLead[]; error?: string;
   const keys = new Set<string>();
   let skipped = 0;
   for (const r of rows.slice(1)) {
-    const name = get(r, "name", 200);
+    // sem nome (ex.: "Nome Fantasia" vazio), usa a empresa/razão social
+    const companyName = get(r, "company", 200);
+    const name = get(r, "name", 200) ?? (companyName ? cleanCompanyName(companyName) : undefined);
     if (!name) {
       skipped++;
       continue;
     }
-    const rawPhone = get(r, "phone", 40);
-    const phone = rawPhone ? phoneOf(rawPhone) : undefined;
+    const rawPhone = get(r, "phone", 120);
+    const allPhones = rawPhone ? phonesOf(rawPhone) : [];
+    const phone = allPhones[0];
     const emailRaw = get(r, "email", 320)?.toLowerCase();
     const email = emailRaw && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailRaw) ? emailRaw : undefined;
     const company = get(r, "company", 200);
+    const nicheRaw = get(r, "niche", 300);
+    const niche = nicheRaw ? stripCode(nicheRaw).slice(0, 120) || undefined : undefined;
+    const address = get(r, "address", 500);
+    const city = get(r, "city", 120) ?? (address ? cityFromAddress(address) : undefined);
+    const extra = [
+      allPhones.length > 1 && `Outros telefones: ${allPhones.slice(1).join(", ")}`,
+      get(r, "cnpj", 40) && `CNPJ: ${get(r, "cnpj", 40)}`,
+      get(r, "partners", 2000) && `Sócios: ${get(r, "partners", 2000)}`,
+      address && !get(r, "city", 120) && `Endereço: ${address.replace(/\s{2,}/g, " ")}`,
+    ].filter(Boolean) as string[];
+    const notes = [get(r, "notes", 5000), ...extra].filter(Boolean).join("\n").slice(0, 10000) || undefined;
     const key = phone ? `tel:${phone}` : email ? `email:${email}` : `nome:${norm(name)}|${norm(company ?? "")}`;
     if (keys.has(key)) {
       skipped++;
@@ -195,13 +249,13 @@ export function sheetToLeads(csv: string): { leads: SheetLead[]; error?: string;
       name,
       ...(phone ? { phone } : {}),
       ...(email ? { email } : {}),
-      ...(company ? { company } : {}),
-      ...(get(r, "city", 120) ? { city: get(r, "city", 120) } : {}),
-      ...(get(r, "niche", 120) ? { niche: get(r, "niche", 120) } : {}),
+      ...(company && company !== name ? { company } : {}),
+      ...(city ? { city } : {}),
+      ...(niche ? { niche } : {}),
       ...(get(r, "area", 120) ? { area: get(r, "area", 120) } : {}),
       ...(instagramOf(get(r, "instagram", 200)) ? { instagram: instagramOf(get(r, "instagram", 200)) } : {}),
       ...(get(r, "source", 120) ? { source: get(r, "source", 120) } : {}),
-      ...(get(r, "notes", 5000) ? { notes: get(r, "notes", 5000) } : {}),
+      ...(notes ? { notes } : {}),
     });
   }
   return { leads, skipped };
