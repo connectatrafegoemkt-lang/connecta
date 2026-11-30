@@ -122,7 +122,8 @@ export async function addSheetAction(_: ActionState, fd: FormData): Promise<Acti
     const url = String(fd.get("url") ?? "").trim().slice(0, 1000);
     const name = String(fd.get("name") ?? "").trim().slice(0, 120) || "Planilha de leads";
     const source = String(fd.get("source") ?? "").trim().slice(0, 120) || null;
-    const id = await addSheetSource(p, { name, url, source });
+    const tab = String(fd.get("tab") ?? "").trim().slice(0, 100) || null;
+    const id = await addSheetSource(p, { name, url, source, tab });
     const src = (await listSheetSources(p)).find((s) => s.id === id);
     if (!src) return { ok: false, error: "Planilha não encontrada" };
     const r = await syncSheetSource(p, src);

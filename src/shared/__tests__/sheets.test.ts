@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { mapHeader, parseCsv, parseSheetUrl, sheetCsvUrl, sheetToLeads } from "@/shared/sheets";
+import { findTab, mapHeader, parseCsv, parseSheetTabs, parseSheetUrl, sheetCsvUrl, sheetHtmlViewUrl, sheetToLeads } from "@/shared/sheets";
 
 const ID = "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-xyz";
 
 describe("link da planilha", () => {
   it("reconhece o link e a aba", () => {
-    expect(parseSheetUrl(`https://docs.google.com/spreadsheets/d/${ID}/edit#gid=123456`)).toEqual({ sheetId: ID, gid: "123456" });
-    expect(parseSheetUrl(`https://docs.google.com/spreadsheets/d/${ID}/edit?usp=sharing`)).toEqual({ sheetId: ID, gid: "0" });
+    expect(parseSheetUrl(`https://docs.google.com/spreadsheets/d/${ID}/edit#gid=123456`)).toEqual({ sheetId: ID, gid: "123456", hasGid: true, officeFile: false });
+    expect(parseSheetUrl(`https://docs.google.com/spreadsheets/d/${ID}/edit?usp=sharing`)).toEqual({ sheetId: ID, gid: "0", hasGid: false, officeFile: false });
+  });
+  it("aceita link com a conta no caminho e reconhece arquivo do Excel", () => {
+    expect(parseSheetUrl(`https://docs.google.com/spreadsheets/u/1/d/${ID}/edit?gid=5#gid=5`)).toMatchObject({ sheetId: ID, gid: "5", hasGid: true });
+    expect(parseSheetUrl(`https://docs.google.com/spreadsheets/d/${ID}/edit?usp=drivesdk&ouid=1&rtpof=true&sd=true`)).toMatchObject({ officeFile: true });
   });
   it("recusa links de outros sites (não deixa o servidor buscar endereços arbitrários)", () => {
     expect(parseSheetUrl("https://evil.com/spreadsheets/d/xxxxxxxxxxxxxxxxxxxxxxxx")).toBeNull();
@@ -15,6 +19,23 @@ describe("link da planilha", () => {
     expect(parseSheetUrl("https://docs.google.com/spreadsheets/d/../../x")).toBeNull();
     expect(() => sheetCsvUrl("../x", "0")).toThrow();
     expect(sheetCsvUrl(ID, "7")).toBe(`https://docs.google.com/spreadsheets/d/${ID}/export?format=csv&gid=7`);
+    expect(sheetHtmlViewUrl(ID)).toBe(`https://docs.google.com/spreadsheets/d/${ID}/htmlview`);
+    expect(() => sheetHtmlViewUrl("../x")).toThrow();
+  });
+  it("lê as abas da página htmlview e acha pelo nome", () => {
+    const html = `<ul id="sheet-menu"><li id="sheet-button-0" class="switcherItem"><a href="#">Leads OAB</a></li>
+      <li id="sheet-button-1873" class="switcherItem"><a href="#">Página&nbsp;2</a></li>
+      <li id="sheet-button-99"><a>LEADS COMPRADAS &amp; Cia</a></li></ul>`;
+    const tabs = parseSheetTabs(html);
+    expect(tabs).toEqual([
+      { gid: "0", name: "Leads OAB" },
+      { gid: "1873", name: "Página 2" },
+      { gid: "99", name: "LEADS COMPRADAS & Cia" },
+    ]);
+    expect(findTab(tabs, "pagina 2")?.gid).toBe("1873");
+    expect(findTab(tabs, "  leads compradas & cia ")?.gid).toBe("99");
+    expect(findTab(tabs, "Outra")).toBeNull();
+    expect(parseSheetTabs("<html>sem abas</html>")).toEqual([]);
   });
 });
 

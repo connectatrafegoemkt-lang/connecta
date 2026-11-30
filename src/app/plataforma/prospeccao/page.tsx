@@ -176,7 +176,8 @@ export default async function ProspeccaoPage({ searchParams }: PageProps<"/plata
             <input name="url" required placeholder="Link da planilha (https://docs.google.com/spreadsheets/d/...)" className="input" aria-label="Link da planilha" />
             <div className="grid gap-2 sm:grid-cols-2">
               <input name="name" maxLength={120} placeholder="Nome (ex.: Leads OAB/PR)" className="input" aria-label="Nome da planilha" />
-              <input name="source" maxLength={120} placeholder="Origem das leads (opcional)" className="input" aria-label="Origem" />
+              <input name="tab" maxLength={100} placeholder="Aba (opcional, ex.: Página2)" className="input" aria-label="Nome da aba" />
+              <input name="source" maxLength={120} placeholder="Origem das leads (opcional)" className="input sm:col-span-2" aria-label="Origem" />
             </div>
           </ActionForm>
           <div className="rounded-xl bg-surface-2/60 p-3 text-xs text-muted">
@@ -184,7 +185,7 @@ export default async function ProspeccaoPage({ searchParams }: PageProps<"/plata
             <ol className="mt-1 list-decimal space-y-0.5 pl-4">
               <li>Primeira linha com os títulos: <strong>Nome</strong> (obrigatório), Telefone ou WhatsApp, Empresa, Cidade, Nicho, Área de atuação, Instagram, E-mail, Origem, Observações.</li>
               <li>Em <strong>Compartilhar</strong>, deixe “Qualquer pessoa com o link” como <strong>Leitor</strong>. Atenção: quem tiver o link consegue ver a planilha.</li>
-              <li>Cole o link aqui. Para outra aba, abra a aba e copie o link (ele inclui o <span className="font-mono">gid</span>).</li>
+              <li>Cole o link aqui. Para usar <strong>outra aba</strong> da mesma planilha, escreva o nome dela no campo <strong>Aba</strong> (do jeito que aparece embaixo da planilha). Sem nome de aba, o sistema usa a primeira.</li>
             </ol>
             <p className="mt-1">
               Linhas novas viram leads. Se você preencher uma coluna depois (ex.: Instagram), a lead é completada na próxima leitura, sem apagar o
