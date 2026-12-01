@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CalendarClock, CircleCheck, FileText, Image as ImageIcon, Loader2, Mic, Smartphone, TriangleAlert, Video, X } from "lucide-react";
+import { CalendarClock, CircleCheck, FileText, Image as ImageIcon, Loader2, Mic, PhoneOff, Smartphone, Trash2, TriangleAlert, Video, X } from "lucide-react";
 import { dayKeyOf, phoneFmt, timeOnly, weekdayLabel } from "@/components/format";
 
 export interface ScheduledTableRow {
@@ -45,15 +45,38 @@ export function ScheduledTable({
   filter,
   cancel,
   canCancel,
+  deleteFailed,
+  clearNumber,
+  canEditContacts = false,
 }: {
   rows: ScheduledTableRow[];
   filter: "pendentes" | "enviadas" | "erro";
   cancel: (id: string) => Promise<{ ok?: boolean; error?: string | null }>;
   canCancel: boolean;
+  /** Excluir agendamento com erro. */
+  deleteFailed?: (id: string) => Promise<{ ok?: boolean; error?: string | null; message?: string | null }>;
+  /** Apagar o número incorreto do contato (e os agendamentos dele que falhariam). */
+  clearNumber?: (id: string) => Promise<{ ok?: boolean; error?: string | null; message?: string | null }>;
+  canEditContacts?: boolean;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
+
+  function run(id: string, question: string, fn?: (id: string) => Promise<{ ok?: boolean; error?: string | null; message?: string | null }>) {
+    if (!fn || !confirm(question)) return;
+    setBusy(id);
+    setErr(null);
+    setInfo(null);
+    start(async () => {
+      const res = await fn(id);
+      setBusy(null);
+      if (res.error) setErr(res.error);
+      else if (res.message) setInfo(res.message);
+      router.refresh();
+    });
+  }
   const [, start] = useTransition();
 
   const groups: { key: string; label: string; items: ScheduledTableRow[] }[] = [];
@@ -92,6 +115,7 @@ export function ScheduledTable({
   return (
     <div className="space-y-5">
       {err && <p className="flex items-center gap-1.5 text-sm text-danger"><TriangleAlert className="h-4 w-4" /> {err}</p>}
+      {info && <p className="flex items-center gap-1.5 text-sm text-success"><CircleCheck className="h-4 w-4" /> {info}</p>}
       {groups.map((g) => (
         <section key={g.key} className="card overflow-hidden p-0">
           <h2 className="flex items-center justify-between border-b border-line bg-surface-2/60 px-5 py-2.5 text-sm font-semibold">
@@ -137,6 +161,32 @@ export function ScheduledTable({
                         <button type="button" onClick={() => doCancel(r.id)} disabled={busy === r.id} className="btn-ghost btn-sm hover:text-danger">
                           {busy === r.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <X className="h-3.5 w-3.5" />} Cancelar
                         </button>
+                      )}
+                      {r.status === "erro" && (
+                        <span className="flex flex-wrap gap-1 md:justify-end">
+                          {canCancel && (
+                            <button type="button" disabled={busy === r.id} onClick={() => run(r.id, "Excluir este agendamento com erro?", deleteFailed)} className="btn-ghost btn-sm hover:text-danger">
+                              {busy === r.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />} Excluir
+                            </button>
+                          )}
+                          {canEditContacts && r.contact_phone && (
+                            <button
+                              type="button"
+                              disabled={busy === r.id}
+                              onClick={() =>
+                                run(
+                                  r.id,
+                                  `Apagar o número ${phoneFmt(r.contact_phone)} de ${r.contact_name}? Os agendamentos desse contato que iriam falhar também serão removidos.`,
+                                  clearNumber,
+                                )
+                              }
+                              className="btn-ghost btn-sm text-danger"
+                              title="Tira o telefone do contato (e da lead da prospecção)"
+                            >
+                              <PhoneOff className="h-3.5 w-3.5" /> Apagar número
+                            </button>
+                          )}
+                        </span>
                       )}
                       {r.status === "enviando" && <span className="text-xs text-muted">Enviando…</span>}
                       {r.status === "enviado" && (

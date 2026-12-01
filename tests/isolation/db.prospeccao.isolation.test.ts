@@ -77,6 +77,7 @@ describe("prospecção da CONNECTA", () => {
         `select public.platform_prospect_log('${prospectId}', 'nota', 'x', null)`,
         `select public.platform_prospect_delete('${prospectId}')`,
         `select public.platform_prospects_import('[{"name":"x"}]'::jsonb)`,
+        "select public.platform_prospect_clear_phone(array['5541999998888'])",
         "select * from app.prospects",
         "select * from app.prospect_activities",
       ]) {
@@ -85,6 +86,18 @@ describe("prospecção da CONNECTA", () => {
     }
     const [{ n }] = await raw<{ n: number }>("select count(*)::int as n from app.prospects where name = 'invasor'");
     expect(n).toBe(0);
+  });
+
+  it("apagar número incorreto: tira só o telefone e anota no histórico", async () => {
+    const r = await as(P(), (q) =>
+      q<{ n: number }>("select public.platform_prospect_clear_phone(array['5541999998888', '554199998888'], 'Número sem WhatsApp removido') as n"),
+    );
+    expect(r.rows[0].n).toBe(1);
+    const [row] = await raw<{ phone: string | null; name: string }>("select phone, name from app.prospects where id = $1", [prospectId]);
+    expect(row).toEqual({ phone: null, name: "Dr. Paulo" });
+    const notes = await raw<{ body: string }>("select body from app.prospect_activities where prospect_id = $1 and type = 'nota'", [prospectId]);
+    expect(notes.map((x) => x.body)).toContain("Número sem WhatsApp removido");
+    await expectDbError(as(P(), (q) => q("select public.platform_prospect_clear_phone(array[]::text[])")));
   });
 
   it("excluir apaga a lead e o histórico", async () => {

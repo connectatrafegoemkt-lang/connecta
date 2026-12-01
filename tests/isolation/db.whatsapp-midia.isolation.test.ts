@@ -75,6 +75,27 @@ describe("mensagens agendadas", () => {
   });
 });
 
+describe("agendamentos com erro", () => {
+  it("A exclui o próprio agendamento com erro, mas não o de B nem um já enviado", async () => {
+    const mk = (t: TenantFixture, status: string, body: string) =>
+      raw("insert into public.whatsapp_outbox (tenant_id, contact_id, body, scheduled_at, status) values ($1, $2, $3, now() - interval '1 hour', $4)", [
+        t.tenantId,
+        t.contactId,
+        body,
+        status,
+      ]);
+    await mk(A, "erro", `erro-${A.tenantId}`);
+    await mk(B, "erro", `erro-${B.tenantId}`);
+    await mk(A, "enviado", `enviado-${A.tenantId}`);
+    await as({ userId: A.atendenteId }, async (q) => {
+      expect((await q("delete from public.whatsapp_outbox where tenant_id = $1 and status = 'erro'", [B.tenantId])).rowCount).toBe(0);
+      expect((await q("delete from public.whatsapp_outbox where body = $1", [`enviado-${A.tenantId}`])).rowCount).toBe(0);
+      expect((await q("delete from public.whatsapp_outbox where body = $1", [`erro-${A.tenantId}`])).rowCount).toBe(1);
+    });
+    expect(await raw("select 1 from public.whatsapp_outbox where body = $1", [`erro-${B.tenantId}`])).toHaveLength(1);
+  });
+});
+
 describe("mensagens rápidas", () => {
   it("A lista só as próprias, e o mesmo atalho pode existir em B", async () => {
     const r = await as({ userId: A.atendenteId }, (q) => q<{ body: string }>("select body from public.quick_replies"));

@@ -5,7 +5,7 @@ import { can, getTenantContext } from "@/server/context";
 import { countScheduledByStatus, listScheduledAll, type ScheduledFilter } from "@/server/data/whatsapp-media";
 import { listWhatsappNumbers } from "@/server/data/whatsapp";
 import { PageHeader } from "@/components/page-header";
-import { cancelScheduledAction } from "../../actions";
+import { cancelScheduledAction, clearWrongNumberAction, deleteFailedScheduledAction } from "../../actions";
 import { ScheduledTable, type ScheduledTableRow } from "./table";
 
 export const metadata = { title: "Mensagens agendadas" };
@@ -68,7 +68,15 @@ export default async function AgendadasPage({ searchParams }: PageProps<"/whatsa
           </Link>
         ))}
       </nav>
-      <ScheduledTable rows={rows} filter={filtro} cancel={cancelScheduledAction} canCancel={can(ctx, "whatsapp.enviar")} />
+      <ScheduledTable
+        rows={rows}
+        filter={filtro}
+        cancel={cancelScheduledAction}
+        canCancel={can(ctx, "whatsapp.enviar")}
+        deleteFailed={deleteFailedScheduledAction}
+        clearNumber={clearWrongNumberAction}
+        canEditContacts={can(ctx, "contatos.editar")}
+      />
     </div>
   );
 }

@@ -170,7 +170,8 @@ export async function deleteContact(ctx: TenantContext, id: string) {
 }
 
 /** Variantes do telefone brasileiro com e sem o 9º dígito. */
-function phoneVariants(phone: string): string[] {
+/** Telefone com e sem o 9º dígito (como o WhatsApp pode guardar). */
+export function phoneVariants(phone: string): string[] {
   const d = phone.replace(/\D/g, "");
   const out = new Set([d]);
   const br = /^55(\d{2})(\d{8,9})$/.exec(d);

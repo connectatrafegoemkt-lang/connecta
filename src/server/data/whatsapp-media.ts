@@ -1,5 +1,5 @@
 import "server-only";
-import type { TenantContext } from "../context";
+import { requirePerm, type TenantContext } from "../context";
 import { badRequest, fromDbError, notFound } from "../errors";
 import { extFromMime, safeName } from "@/shared/media-names";
 import { listWhatsappNumbers, pickSendingNumber } from "./whatsapp";
@@ -112,6 +112,39 @@ export async function cancelScheduled(ctx: TenantContext, id: string) {
   if (!data?.length) throw notFound("Agendamento não encontrado ou já enviado");
   const path = (data[0] as unknown as { media_path: string | null }).media_path;
   if (path) await ctx.db.storage.remove([path]);
+}
+
+/** Exclui um agendamento que deu erro (ex.: número sem WhatsApp). */
+export async function deleteFailedScheduled(ctx: TenantContext, id: string) {
+  const { data, error } = await ctx.db.delete("whatsapp_outbox").eq("id", id).eq("status", "erro").select("id, media_path");
+  if (error) throw fromDbError(error);
+  if (!data?.length) throw notFound("Agendamento com erro não encontrado");
+  const path = (data[0] as unknown as { media_path: string | null }).media_path;
+  if (path) await ctx.db.storage.remove([path]);
+}
+
+/**
+ * "Apagar número incorreto": tira o telefone do contato do agendamento com
+ * erro e apaga os agendamentos dele que iriam falhar do mesmo jeito (com erro
+ * e os que ainda esperam envio). Devolve o telefone removido.
+ */
+export async function clearWrongNumber(ctx: TenantContext, outboxId: string): Promise<{ phone: string | null; removed: number }> {
+  requirePerm(ctx, "contatos.editar");
+  const { data, error } = await ctx.db.select("whatsapp_outbox", "contact_id, contacts(phone)").eq("id", outboxId).maybeSingle();
+  if (error) throw fromDbError(error);
+  if (!data) throw notFound("Agendamento não encontrado");
+  const row = data as unknown as { contact_id: string; contacts: { phone: string | null } | null };
+  const phone = row.contacts?.phone ?? null;
+  const upd = await ctx.db.update("contacts", { phone: null }).eq("id", row.contact_id).select("id");
+  if (upd.error) throw fromDbError(upd.error);
+  if (!upd.data?.length) throw notFound("Contato não encontrado");
+  // agendamentos desse contato que falhariam de novo
+  const failed = await ctx.db.delete("whatsapp_outbox").eq("contact_id", row.contact_id).eq("status", "erro").select("id, media_path");
+  if (failed.error) throw fromDbError(failed.error);
+  const paths = ((failed.data as unknown as { media_path: string | null }[]) ?? []).flatMap((r) => (r.media_path ? [r.media_path] : []));
+  if (paths.length) await ctx.db.storage.remove(paths);
+  const pending = await cancelScheduledForContact(ctx, row.contact_id);
+  return { phone, removed: (failed.data?.length ?? 0) + pending };
 }
 
 /** Cancela todas as mensagens agendadas (ainda não enviadas) de um contato. Devolve quantas. */

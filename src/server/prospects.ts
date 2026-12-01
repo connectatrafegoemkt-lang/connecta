@@ -72,6 +72,13 @@ export async function logProspectContact(p: PlatformContext, id: string, input: 
   if (error) throw dbError(error);
 }
 
+/** Tira um telefone errado das leads da prospecção (só a CONNECTA). Devolve quantas leads mudaram. */
+export async function clearProspectPhone(p: PlatformContext, phones: string[], note: string): Promise<number> {
+  const { data, error } = await p.supabase.rpc("platform_prospect_clear_phone", { p_phones: phones.slice(0, 10), p_note: note });
+  if (error) throw dbError(error);
+  return (data as number) ?? 0;
+}
+
 export async function deleteProspect(p: PlatformContext, id: string) {
   const { error } = await p.supabase.rpc("platform_prospect_delete", { p_id: id });
   if (error) throw dbError(error);
