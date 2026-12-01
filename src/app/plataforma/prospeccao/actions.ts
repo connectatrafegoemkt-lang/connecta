@@ -5,9 +5,10 @@ import { redirect } from "next/navigation";
 import { getPlatformContext } from "@/server/platform";
 import { getTenantContext } from "@/server/context";
 import { HttpError } from "@/server/errors";
-import { findOrCreateContactByPhone } from "@/server/data/contacts";
+import { findContactByPhone, findOrCreateContactByPhone } from "@/server/data/contacts";
+import { tagContactByName } from "@/server/data/tags";
 import { queueWhatsappMessage } from "@/server/data/whatsapp";
-import { queueMediaMessage, queueTextMessage, resolveSchedule } from "@/server/data/whatsapp-media";
+import { cancelScheduledForContact, queueMediaMessage, queueTextMessage, resolveSchedule } from "@/server/data/whatsapp-media";
 import {
   addSheetSource,
   deleteProspect,
@@ -21,7 +22,7 @@ import {
 } from "@/server/prospects";
 import { localToIso, parseOrThrow, pick, reaisToCents, toActionError, type ActionState } from "@/server/forms";
 import { idSchema, prospectLogSchema, prospectSchema } from "@/server/validation";
-import { parseProspectList, PROSPECT_STATUS, STATUS_LABEL, type ProspectStatus } from "@/shared/prospects";
+import { CLOSE_REASONS, parseProspectList, PROSPECT_STATUS, STATUS_LABEL, type CloseReason, type ProspectStatus } from "@/shared/prospects";
 
 const FIELDS = ["name", "company", "phone", "email", "city", "niche", "area", "instagram", "source", "status", "notes"];
 
@@ -250,6 +251,50 @@ export async function sendProspectAudioAction(_: ActionState, fd: FormData): Pro
     revalidatePath("/whatsapp");
     const moved = etapa && etapa !== x.status ? ` Lead movida para "${STATUS_LABEL[etapa]}".` : "";
     return { ok: true, message: (scheduled ? `Áudio agendado para ${brTime(scheduled)}.` : "Áudio enviado para a fila do WhatsApp.") + moved };
+  } catch (e) {
+    return toActionError(e);
+  }
+}
+
+/**
+ * Encerrar atendimento: a lead vai para "Perdido" (sai dos follow-ups e não
+ * volta), o follow-up é apagado, as mensagens agendadas são canceladas e o
+ * contato no WhatsApp recebe a etiqueta do motivo (ex.: "Sem interesse").
+ */
+export async function closeProspectAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  try {
+    const p = await getPlatformContext();
+    const id = parseOrThrow(idSchema, fd.get("id"));
+    const reason = String(fd.get("motivo") ?? "") as CloseReason;
+    if (!(CLOSE_REASONS as readonly string[]).includes(reason)) return { ok: false, error: "Escolha o motivo." };
+    const obs = String(fd.get("obs") ?? "").trim().slice(0, 2000);
+    const x = await getProspect(p, id);
+    const extras: string[] = [];
+    // Lado do WhatsApp (empresa CONNECTA no CRM): só se o contato já existir
+    if (x.phone) {
+      try {
+        const ctx = await getTenantContext();
+        const contactId = await findContactByPhone(ctx, x.phone);
+        if (contactId) {
+          const n = await cancelScheduledForContact(ctx, contactId);
+          if (n) extras.push(`${n} mensagem(ns) agendada(s) cancelada(s)`);
+          await tagContactByName(ctx, contactId, reason);
+          extras.push(`etiqueta "${reason}" no WhatsApp`);
+        }
+      } catch {
+        /* sem empresa no CRM ou sem permissão: encerra só na prospecção */
+      }
+    }
+    await logProspectContact(p, id, {
+      type: "nota",
+      body: `Atendimento encerrado — ${reason}${obs ? `: ${obs}` : ""}${extras.length ? `\n(${extras.join("; ")})` : ""}`,
+      next_followup_at: null,
+      status: "perdido",
+    });
+    revalidatePath("/plataforma/prospeccao");
+    revalidatePath(`/plataforma/prospeccao/${id}`);
+    revalidatePath("/whatsapp");
+    return { ok: true, message: `Atendimento encerrado (${reason}). A lead saiu dos follow-ups${extras.length ? `; ${extras.join("; ")}` : ""}.` };
   } catch (e) {
     return toActionError(e);
   }

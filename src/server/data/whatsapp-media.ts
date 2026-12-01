@@ -113,6 +113,21 @@ export async function cancelScheduled(ctx: TenantContext, id: string) {
   if (path) await ctx.db.storage.remove([path]);
 }
 
+/** Cancela todas as mensagens agendadas (ainda não enviadas) de um contato. Devolve quantas. */
+export async function cancelScheduledForContact(ctx: TenantContext, contactId: string): Promise<number> {
+  const { data, error } = await ctx.db
+    .select("whatsapp_outbox", "id")
+    .eq("contact_id", contactId)
+    .eq("status", "pendente")
+    .not("scheduled_at", "is", null);
+  if (error) throw fromDbError(error);
+  let n = 0;
+  for (const r of (data as unknown as { id: string }[] | null) ?? []) {
+    await cancelScheduled(ctx, r.id).then(() => n++, () => undefined);
+  }
+  return n;
+}
+
 /** Links temporários (1h) para exibir mídias; o RLS do storage só libera a pasta do tenant. */
 export async function signedUrlsFor(ctx: TenantContext, paths: string[]): Promise<Map<string, string>> {
   const unique = [...new Set(paths.filter((p) => p.startsWith(`${ctx.tenantId}/`)))];

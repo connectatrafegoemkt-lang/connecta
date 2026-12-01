@@ -46,3 +46,16 @@ export async function setPaidTrafficTags(ctx: TenantContext, ids: string[]) {
     if (r2.error) throw fromDbError(r2.error);
   }
 }
+
+/**
+ * Aplica no contato a etiqueta com esse nome (cria se não existir). Pela
+ * fila de etiquetas, ela também vai para o WhatsApp do celular.
+ */
+export async function tagContactByName(ctx: TenantContext, contactId: string, name: string, color = "#ef4444") {
+  const all = await listTags(ctx);
+  const n = name.trim().toLowerCase();
+  const tag = all.find((t) => t.name.trim().toLowerCase() === n) ?? (await createTag(ctx, { name: name.trim(), color }));
+  const { error } = await ctx.db.insert("contact_tags", { contact_id: contactId, tag_id: tag.id });
+  if (error && error.code !== "23505") throw fromDbError(error);
+  return tag;
+}

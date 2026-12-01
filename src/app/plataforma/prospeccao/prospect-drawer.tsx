@@ -26,6 +26,7 @@ import { deleteProspectAction, logContactAction, updateProspectAction } from "./
 import { ContactButtons, FollowupPicker, StatusBadge } from "./bits";
 import { WhatsappDialog, type QuickReplyOpt } from "./whatsapp-dialog";
 import { ScheduledList, type ScheduledItem } from "@/components/scheduled-list";
+import { CloseLeadButton } from "./close-lead";
 import { cancelScheduledAction } from "@/app/(app)/actions";
 
 export interface DrawerProspect {
@@ -111,7 +112,10 @@ export function ProspectDrawer({
           <WhatsappDialog id={x.id} name={x.name} phone={x.phone} status={x.status} quickReplies={wa.quickReplies} connected={wa.connected} variant="button" />
           <ContactButtons phone={x.phone} name={x.name} />
           {x.phone && <span className="text-sm text-muted">{phoneFmt(x.phone)}</span>}
-          <Link href={`/plataforma/prospeccao/${x.id}`} className="btn-ghost btn-sm ml-auto"><ExternalLink className="h-3.5 w-3.5" /> Página</Link>
+          <span className="ml-auto flex items-center gap-1">
+            {x.status !== "perdido" && x.status !== "ganho" && <CloseLeadButton id={x.id} name={x.name} />}
+            <Link href={`/plataforma/prospeccao/${x.id}`} className="btn-ghost btn-sm"><ExternalLink className="h-3.5 w-3.5" /> Página</Link>
+          </span>
         </div>
 
         <div className="flex-1 space-y-6 overflow-y-auto px-5 py-5">
