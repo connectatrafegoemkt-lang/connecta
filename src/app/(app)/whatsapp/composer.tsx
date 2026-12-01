@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { AlarmClock, ListOrdered, Loader2, Mic, Paperclip, Send, Square, Trash2, TriangleAlert, X, Zap } from "lucide-react";
 import { brDateTime, INTERVAL_PRESETS } from "@/shared/schedule";
 import { whatsappSendAction } from "../actions";
+import { useRememberedInterval } from "@/components/use-remembered-interval";
 
 export interface QuickReplyItem {
   id: string;
@@ -54,7 +55,7 @@ export function Composer({
   const [scheduledAt, setScheduledAt] = useState("");
   // "em sequência": X minutos depois da última mensagem agendada
   const [sequence, setSequence] = useState(false);
-  const [interval, setIntervalMin] = useState("10");
+  const [interval, setIntervalMin] = useRememberedInterval();
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, start] = useTransition();
