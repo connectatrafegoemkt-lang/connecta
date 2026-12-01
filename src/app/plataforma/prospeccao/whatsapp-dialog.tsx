@@ -3,6 +3,7 @@
 import { useActionState, useEffect, useRef, useState, useTransition } from "react";
 import { CalendarClock, CircleCheck, ExternalLink, ListOrdered, Loader2, MessageCircle, Mic, Send, Square, Trash2, TriangleAlert, X, Zap } from "lucide-react";
 import { INTERVAL_PRESETS } from "@/shared/schedule";
+import { fillQuickReply } from "@/shared/quick-reply";
 import { PROSPECT_STATUS, STATUS_LABEL, type ProspectStatus } from "@/shared/prospects";
 import { openProspectChatAction, sendProspectAudioAction, sendProspectWhatsappAction } from "./actions";
 import { useRememberedInterval } from "@/components/use-remembered-interval";
@@ -164,7 +165,7 @@ export function WhatsappDialog({
 
   if (!phone) return null;
   const first = name.split(/\s+/)[0] ?? "";
-  const fill = (body: string) => setText(body.replace(/\{nome\}/gi, first));
+  const fill = (body: string) => setText(fillQuickReply(body, name));
 
   return (
     <>
@@ -228,7 +229,13 @@ export function WhatsappDialog({
                       <option key={q.shortcut} value={q.shortcut}>/{q.shortcut} · {q.title}</option>
                     ))}
                   </select>
+                  <a href="/whatsapp/rapidas" target="_blank" className="shrink-0 text-xs text-accent hover:underline">Gerenciar</a>
                 </label>
+              )}
+              {quickReplies.length === 0 && connected !== null && (
+                <a href="/whatsapp/rapidas" target="_blank" className="flex items-center gap-1.5 text-xs text-accent hover:underline">
+                  <Zap className="h-3.5 w-3.5" /> Criar mensagens rápidas
+                </a>
               )}
 
               {recording ? (

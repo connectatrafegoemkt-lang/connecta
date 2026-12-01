@@ -43,7 +43,7 @@ import {
   renameWhatsappNumber,
   requestWhatsapp,
 } from "@/server/data/whatsapp";
-import { cancelScheduled, createQuickReply, deleteQuickReply, queueTextMessage, resolveSchedule } from "@/server/data/whatsapp-media";
+import { cancelScheduled, createQuickReply, deleteQuickReply, queueTextMessage, resolveSchedule, updateQuickReply } from "@/server/data/whatsapp-media";
 import { brDateTime } from "@/shared/schedule";
 import { saveAiSettings, setContactAi, setSuggestionStatus, testAiReply } from "@/server/data/ai";
 
@@ -425,9 +425,26 @@ export async function cancelScheduledAction(id: string): Promise<ActionState> {
 export async function createQuickReplyAction(_: ActionState, fd: FormData): Promise<ActionState> {
   try {
     await createQuickReply(await getTenantContext(), parseOrThrow(quickReplySchema, pick(fd, ["shortcut", "title", "body"])));
-    revalidatePath("/configuracoes");
-    revalidatePath("/whatsapp");
+    revalidateQuickReplies();
     return { ok: true, message: "Mensagem rápida criada." };
+  } catch (e) {
+    return toActionError(e);
+  }
+}
+
+function revalidateQuickReplies() {
+  revalidatePath("/configuracoes");
+  revalidatePath("/whatsapp");
+  revalidatePath("/whatsapp/rapidas");
+  revalidatePath("/plataforma/prospeccao");
+}
+
+export async function updateQuickReplyAction(_: ActionState, fd: FormData): Promise<ActionState> {
+  try {
+    const id = parseOrThrow(idSchema, fd.get("id"));
+    await updateQuickReply(await getTenantContext(), id, parseOrThrow(quickReplySchema, pick(fd, ["shortcut", "title", "body"])));
+    revalidateQuickReplies();
+    return { ok: true, message: "Mensagem rápida salva." };
   } catch (e) {
     return toActionError(e);
   }
@@ -435,7 +452,7 @@ export async function createQuickReplyAction(_: ActionState, fd: FormData): Prom
 
 export async function deleteQuickReplyAction(fd: FormData) {
   await deleteQuickReply(await getTenantContext(), parseOrThrow(idSchema, fd.get("id")));
-  revalidatePath("/configuracoes");
+  revalidateQuickReplies();
 }
 
 export async function setContactTagsAction(contactId: string, tagIds: string[]): Promise<ActionState> {

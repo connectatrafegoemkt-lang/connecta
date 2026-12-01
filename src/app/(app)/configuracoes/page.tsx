@@ -15,9 +15,7 @@ import { PageHeader } from "@/components/page-header";
 import { dateTime } from "@/components/format";
 import {
   createStageAction,
-  createQuickReplyAction,
   createTagAction,
-  deleteQuickReplyAction,
   deleteStageAction,
   deleteTagAction,
   updateStageAction,
@@ -199,34 +197,14 @@ export default async function ConfiguracoesPage() {
         )}
       </section>
 
-      <section className="card">
-        <h2 className="section-title"><Zap className="h-4 w-4 text-accent" /> Mensagens rápidas do WhatsApp</h2>
-        <p className="mt-1 text-sm text-muted">No chat, digite <kbd className="rounded border border-line bg-surface-2 px-1.5 text-xs">/</kbd> e o atalho para inserir a mensagem.</p>
-        <ul className="mt-4 divide-y divide-line">
-          {quickReplies.map((q) => (
-            <li key={q.id} className="flex items-start gap-3 py-3 text-sm">
-              <span className="chip shrink-0 font-mono text-accent-strong">/{q.shortcut}</span>
-              <span className="min-w-0 flex-1">
-                <span className="block font-medium">{q.title}</span>
-                <span className="block whitespace-pre-wrap text-xs text-muted">{q.body}</span>
-              </span>
-              {isAdmin && (
-                <form action={deleteQuickReplyAction}>
-                  <input type="hidden" name="id" value={q.id} />
-                  <button className="icon-btn hover:text-danger" title="Excluir" aria-label={`Excluir /${q.shortcut}`}><Trash2 className="h-4 w-4" /></button>
-                </form>
-              )}
-            </li>
-          ))}
-          {quickReplies.length === 0 && <li className="py-3 text-sm text-subtle">Nenhuma mensagem rápida ainda.</li>}
-        </ul>
-        {isAdmin && (
-          <ActionForm action={createQuickReplyAction} resetOnSuccess className="mt-4 grid gap-2 md:grid-cols-[10rem_1fr]" submitLabel="Criar mensagem rápida" submitIcon={<Plus className="h-4 w-4" />} submitClassName="btn-primary md:col-start-2 md:justify-self-start">
-            <input name="shortcut" required placeholder="/atalho" className="input font-mono" aria-label="Atalho" />
-            <input name="title" required placeholder="Título (ex.: Boas-vindas)" className="input" aria-label="Título" />
-            <textarea name="body" required rows={3} placeholder="Texto da mensagem" className="input md:col-span-2" aria-label="Texto" />
-          </ActionForm>
-        )}
+      <section className="card flex flex-wrap items-center gap-3">
+        <div className="min-w-0 flex-1">
+          <h2 className="section-title"><Zap className="h-4 w-4 text-accent" /> Mensagens rápidas do WhatsApp</h2>
+          <p className="mt-1 text-sm text-muted">
+            {quickReplies.length} mensagem(ns) cadastrada(s). No chat, digite <kbd className="rounded border border-line bg-surface-2 px-1.5 text-xs">/</kbd> ou toque no ⚡ para usar.
+          </p>
+        </div>
+        <Link href="/whatsapp/rapidas" className="btn-secondary"><Zap className="h-4 w-4" /> Gerenciar mensagens rápidas</Link>
       </section>
 
       {canAudit && (
