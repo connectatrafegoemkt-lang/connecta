@@ -26,8 +26,10 @@ export function ChatThread({
   connected = true,
   numbers = [],
   defaultSessionId = null,
+  contactName = null,
 }: {
   contactId: string;
+  contactName?: string | null;
   canSend: boolean;
   /** Permissão "Enviar mensagens no WhatsApp". */
   canWrite?: boolean;
@@ -173,6 +175,7 @@ export function ChatThread({
         ) : canSend ? (
           <Composer
             contactId={contactId}
+            contactName={contactName}
             quickReplies={quickReplies}
             connected={connected}
             inputRef={inputRef}

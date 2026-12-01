@@ -154,7 +154,15 @@ export async function listQuickReplies(ctx: TenantContext): Promise<QuickReply[]
 
 export async function createQuickReply(ctx: TenantContext, input: { shortcut: string; title: string; body: string }) {
   const { error } = await ctx.db.insert("quick_replies", input);
+  if (error?.code === "23505") throw badRequest(`Já existe uma mensagem rápida com o atalho /${input.shortcut}.`);
   if (error) throw fromDbError(error);
+}
+
+export async function updateQuickReply(ctx: TenantContext, id: string, input: { shortcut: string; title: string; body: string }) {
+  const { data, error } = await ctx.db.update("quick_replies", input).eq("id", id).select("id");
+  if (error?.code === "23505") throw badRequest(`Já existe uma mensagem rápida com o atalho /${input.shortcut}.`);
+  if (error) throw fromDbError(error);
+  if (!data?.length) throw notFound("Mensagem rápida não encontrada");
 }
 
 export async function deleteQuickReply(ctx: TenantContext, id: string) {

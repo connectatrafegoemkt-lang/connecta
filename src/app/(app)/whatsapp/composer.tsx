@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AlarmClock, ListOrdered, Loader2, Mic, Paperclip, Send, Square, Trash2, TriangleAlert, X, Zap } from "lucide-react";
 import { brDateTime, INTERVAL_PRESETS } from "@/shared/schedule";
+import { fillQuickReply } from "@/shared/quick-reply";
 import { whatsappSendAction } from "../actions";
 import { useRememberedInterval } from "@/components/use-remembered-interval";
 
@@ -29,7 +30,10 @@ export function Composer({
   prefill,
   numbers = [],
   defaultSessionId = null,
+  contactName = null,
 }: {
+  /** Nome do contato (para {nome} nas mensagens rápidas). */
+  contactName?: string | null;
   numbers?: SendingNumber[];
   defaultSessionId?: string | null;
   contactId: string;
@@ -79,7 +83,7 @@ export function Composer({
   }, [audioSrc]);
 
   const slash = text.startsWith("/") ? text.slice(1).toLowerCase() : null;
-  const matches = slash === null ? [] : quickReplies.filter((q) => q.shortcut.startsWith(slash) || q.title.toLowerCase().includes(slash)).slice(0, 6);
+  const matches = slash === null ? [] : quickReplies.filter((q) => q.shortcut.startsWith(slash) || q.title.toLowerCase().includes(slash)).slice(0, 50);
 
   const scheduledIso = scheduleOpen && !sequence && scheduledAt ? scheduledAt : "";
   const inSequence = scheduleOpen && sequence;
@@ -188,7 +192,7 @@ export function Composer({
         <ul className="absolute bottom-full left-0 right-0 mb-2 max-h-64 overflow-y-auto rounded-xl border border-line bg-surface p-1 shadow-lg" role="listbox">
           {matches.map((q) => (
             <li key={q.id}>
-              <button type="button" onClick={() => { setText(q.body); inputRef.current?.focus(); }}
+              <button type="button" onClick={() => { setText(fillQuickReply(q.body, contactName)); inputRef.current?.focus(); }}
                 className="flex w-full items-start gap-2 rounded-lg px-3 py-2 text-left hover:bg-surface-2">
                 <Zap className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />
                 <span className="min-w-0">
@@ -276,6 +280,21 @@ export function Composer({
           >
             <ListOrdered className="h-5 w-5" />
           </button>
+          {quickReplies.length > 0 && (
+            <button
+              type="button"
+              className={`icon-btn h-10 w-10 ${text.startsWith("/") ? "text-[var(--wa-green)]" : ""}`}
+              title="Mensagens rápidas"
+              aria-label="Mensagens rápidas"
+              disabled={!!audio}
+              onClick={() => {
+                setText((t) => (t.startsWith("/") ? "" : "/"));
+                inputRef.current?.focus();
+              }}
+            >
+              <Zap className="h-5 w-5" />
+            </button>
+          )}
           <textarea
             ref={inputRef}
             rows={1}
@@ -285,7 +304,7 @@ export function Composer({
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
-                if (matches.length === 1) setText(matches[0].body);
+                if (matches.length === 1) setText(fillQuickReply(matches[0].body, contactName));
                 else submit();
               }
             }}

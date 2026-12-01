@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, CalendarClock, MessageCircle } from "lucide-react";
+import { ArrowLeft, CalendarClock, MessageCircle, Zap } from "lucide-react";
 import { can, getTenantContext } from "@/server/context";
 import { getContact } from "@/server/data/contacts";
 import {
@@ -136,6 +136,10 @@ export default async function WhatsappPage({ searchParams }: PageProps<"/whatsap
         <aside className={`flex w-full flex-col border-r border-line md:w-[23rem] md:shrink-0 ${contact ? "hidden md:flex" : "flex"}`}>
           <header className="flex h-[3.75rem] items-center justify-between px-4" style={{ background: "var(--wa-panel)" }}>
             <h1 className="text-lg font-semibold">Conversas</h1>
+            <span className="flex items-center gap-1">
+            <Link href="/whatsapp/rapidas" className="icon-btn" title="Mensagens rápidas" aria-label="Mensagens rápidas">
+              <Zap className="h-5 w-5" />
+            </Link>
             <Link href="/whatsapp/agendadas" className="icon-btn relative" title="Mensagens agendadas" aria-label="Mensagens agendadas">
               <CalendarClock className="h-5 w-5" />
               {scheduledCount > 0 && (
@@ -144,6 +148,7 @@ export default async function WhatsappPage({ searchParams }: PageProps<"/whatsap
                 </span>
               )}
             </Link>
+            </span>
           </header>
           {numbers
             .filter((n) => n.status === "conectado")
@@ -227,6 +232,7 @@ export default async function WhatsappPage({ searchParams }: PageProps<"/whatsap
               </header>
               <ChatThread
                 contactId={contact.id}
+                contactName={displayName(contact)}
                 canSend={!!contact.phone}
                 canWrite={can(ctx, "whatsapp.enviar")}
                 connected={connectedNumbers.length > 0}
