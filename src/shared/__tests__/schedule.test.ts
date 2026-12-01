@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { brDateTime, fitWindow, parseInterval, sequenceSlot } from "../schedule";
+import { brDateTime, fitWindow, parseInterval, rotationPlan, sequenceSlot } from "../schedule";
 
 const at = (s: string) => Date.parse(s);
 
@@ -47,5 +47,30 @@ describe("parseInterval", () => {
 describe("brDateTime", () => {
   it("mostra no horário de Brasília", () => {
     expect(brDateTime("2026-11-26T14:50:00Z")).toBe("26/11, 11:50");
+  });
+});
+
+describe("rotationPlan (rodízio entre números)", () => {
+  const nums = [
+    { id: "a", label: "Principal", phone: "5551900006017" },
+    { id: "b", label: "Comercial", phone: "5551900008506" },
+  ];
+  const now = Date.parse("2026-12-03T11:00:00Z"); // 08:00 em Brasília
+
+  it("vai para o número com o horário livre mais cedo, na fila dele", () => {
+    const r = rotationPlan(nums, { a: "2026-12-03T12:00:00Z", b: "2026-12-03T11:45:00Z" }, 20, now);
+    expect(r.pick?.id).toBe("b");
+    expect(r.pick?.next).toBe("2026-12-03T12:05:00.000Z"); // 08:45 + 20 = 09:05
+    expect(r.slots.find((s) => s.id === "a")?.next).toBe("2026-12-03T12:20:00.000Z");
+  });
+  it("empate: segue a ordem da escala", () => {
+    expect(rotationPlan(nums, {}, 10, now).pick?.id).toBe("a");
+  });
+  it("respeita a janela das 08:00 às 18:30", () => {
+    const r = rotationPlan(nums, { a: "2026-12-03T21:25:00Z", b: "2026-12-03T21:28:00Z" }, 10, now);
+    expect(r.pick?.next).toBe("2026-12-04T11:00:00.000Z"); // 08:00 do dia seguinte
+  });
+  it("sem números, nenhuma sugestão", () => {
+    expect(rotationPlan([], {}, 10, now).pick).toBeNull();
   });
 });

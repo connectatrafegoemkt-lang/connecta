@@ -2,18 +2,12 @@
 
 import { useActionState, useEffect, useRef, useState, useTransition } from "react";
 import { CalendarClock, CircleCheck, ExternalLink, ListOrdered, Loader2, MessageCircle, Mic, Send, Square, Trash2, TriangleAlert, X, Zap } from "lucide-react";
-import { INTERVAL_PRESETS, WINDOW_LABEL } from "@/shared/schedule";
 import { fillQuickReply } from "@/shared/quick-reply";
 import { PROSPECT_STATUS, STATUS_LABEL, type ProspectStatus } from "@/shared/prospects";
 import { openProspectChatAction, sendProspectAudioAction, sendProspectWhatsappAction } from "./actions";
-import { useRememberedInterval } from "@/components/use-remembered-interval";
+import { ScheduleDialog } from "@/components/schedule-dialog";
 
-type Modo = "agora" | "agendar" | "sequencia";
-const MODOS: { id: Modo; label: string; icon: typeof Send }[] = [
-  { id: "agora", label: "Enviar agora", icon: Send },
-  { id: "agendar", label: "Agendar", icon: CalendarClock },
-  { id: "sequencia", label: "Rodízio", icon: ListOrdered },
-];
+type Modo = "agora";
 
 export interface QuickReplyOpt {
   shortcut: string;
@@ -21,11 +15,6 @@ export interface QuickReplyOpt {
   body: string;
 }
 
-/** Fuso de Brasília: "agora + 1h" para sugerir no agendamento. */
-function suggestion() {
-  const d = new Date(Date.now() + 3600_000 - 3 * 3600_000);
-  return d.toISOString().slice(0, 16);
-}
 
 /**
  * Botão "WhatsApp" da prospecção: abre uma janela para enviar ou agendar a
@@ -51,30 +40,11 @@ export function WhatsappDialog({
   variant?: "icon" | "button";
 }) {
   const [open, setOpen] = useState(false);
-  const [mode, setModeState] = useState<Modo>("agora");
-  // lembra o último modo (ex.: Rodízio) para a próxima lead
-  useEffect(() => {
-    const restore = () => {
-      try {
-        const m = localStorage.getItem("connecta:prospeccao-modo");
-        if (m === "agora" || m === "agendar" || m === "sequencia") setModeState(m);
-      } catch {
-        /* navegador sem armazenamento */
-      }
-    };
-    restore();
-  }, []);
-  const setMode = (m: Modo) => {
-    setModeState(m);
-    try {
-      localStorage.setItem("connecta:prospeccao-modo", m);
-    } catch {
-      /* navegador sem armazenamento */
-    }
-  };
+  const mode: Modo = "agora";
+  // Agendar / Rodízio abrem a janela "Agendar envio"
+  const [scheduleDialog, setScheduleDialog] = useState<null | "agendar" | "rodizio">(null);
   // Ao enviar/agendar, a lead "A contatar" passa para "Contatado" (dá para trocar ou manter).
   const [etapa, setEtapa] = useState<string>(status === "novo" ? "contatado" : "");
-  const [interval, setIntervalMin] = useRememberedInterval();
   const [text, setText] = useState("");
   const [state, action, pending] = useActionState(async (prev: Awaited<ReturnType<typeof sendProspectWhatsappAction>>, fd: FormData) => {
     const r = await sendProspectWhatsappAction(prev, fd);
@@ -278,20 +248,13 @@ export function WhatsappDialog({
               )}
 
               <div className="flex flex-wrap items-center gap-2 text-sm">
-                {MODOS.map(({ id: m, label, icon: Icon }) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => setMode(m)}
-                    aria-pressed={mode === m}
-                    className={`chip gap-1.5 ${mode === m ? "border-brand-500 bg-brand-500/10 text-accent-strong" : ""}`}
-                  >
-                    <Icon className="h-3.5 w-3.5" /> {label}
-                  </button>
-                ))}
-                {mode === "agendar" && (
-                  <input type="datetime-local" name="scheduled_at" required defaultValue={suggestion()} className="input w-auto py-1.5 text-sm" aria-label="Data e hora do envio" />
-                )}
+                <span className="text-xs text-muted">Para mais tarde:</span>
+                <button type="button" className="chip gap-1.5" onClick={() => setScheduleDialog("agendar")}>
+                  <CalendarClock className="h-3.5 w-3.5" /> Agendar envio
+                </button>
+                <button type="button" className="chip gap-1.5" onClick={() => setScheduleDialog("rodizio")}>
+                  <ListOrdered className="h-3.5 w-3.5" /> Rodízio
+                </button>
               </div>
               <label className="flex flex-wrap items-center gap-2 text-sm">
                 <span className="text-muted">Mover lead para</span>
@@ -300,20 +263,6 @@ export function WhatsappDialog({
                   {PROSPECT_STATUS.filter((s2) => s2 !== status).map((s2) => <option key={s2} value={s2}>{STATUS_LABEL[s2]}</option>)}
                 </select>
               </label>
-              {mode === "sequencia" && (
-                <div className="flex flex-wrap items-center gap-2 rounded-lg bg-brand-500/5 p-2 text-sm">
-                  <ListOrdered className="h-4 w-4 shrink-0 text-accent" />
-                  <span>Enviar</span>
-                  <select name="intervalo" value={interval} onChange={(e) => setIntervalMin(e.target.value)} className="input w-auto py-1 text-sm" aria-label="Intervalo entre mensagens">
-                    {INTERVAL_PRESETS.map((n) => <option key={n} value={n}>{n} min</option>)}
-                    <option value="45">45 min</option>
-                    <option value="60">1 hora</option>
-                  </select>
-                  <span>depois da última mensagem agendada</span>
-                  <span className="w-full text-xs text-muted">Ex.: se a última está para 11:40, esta vai para 11:50 (com 10 min). Sempre das {WINDOW_LABEL}: passou das 18:30, continua às 08:00 do dia seguinte.</span>
-                </div>
-              )}
-
               {state.error && <p className="flex items-center gap-1.5 text-sm text-danger"><TriangleAlert className="h-4 w-4" /> {state.error}</p>}
               {state.ok && state.message && <p className="flex items-center gap-1.5 text-sm text-success"><CircleCheck className="h-4 w-4" /> {state.message}</p>}
               {audioState.error && <p className="flex items-center gap-1.5 text-sm text-danger"><TriangleAlert className="h-4 w-4" /> {audioState.error}</p>}
@@ -332,13 +281,11 @@ export function WhatsappDialog({
                 </button>
                 {audio ? (
                   <button type="button" onClick={sendAudio} className="btn-primary" disabled={audioPending || connected === null} style={{ background: "#00a884" }}>
-                    {audioPending ? <Loader2 className="h-4 w-4 animate-spin" /> : mode === "agora" ? <Send className="h-4 w-4" /> : <CalendarClock className="h-4 w-4" />}
-                    {mode === "agora" ? "Enviar áudio" : "Agendar áudio"}
+                    {audioPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} Enviar áudio
                   </button>
                 ) : (
                   <button type="submit" className="btn-primary" disabled={pending || recording || connected === null || !text.trim()} style={{ background: "#00a884" }}>
-                    {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : mode === "agora" ? <Send className="h-4 w-4" /> : <CalendarClock className="h-4 w-4" />}
-                    {mode === "agora" ? "Enviar" : "Agendar envio"}
+                    {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} Enviar agora
                   </button>
                 )}
               </div>
@@ -346,6 +293,19 @@ export function WhatsappDialog({
             </form>
           </div>
         </div>
+      )}
+      {scheduleDialog && (
+        <ScheduleDialog
+          target={{ kind: "prospect", prospectId: id, status }}
+          name={name}
+          rodizio={scheduleDialog === "rodizio"}
+          initialText={text}
+          onClose={() => setScheduleDialog(null)}
+          onDone={() => {
+            setText("");
+            setOpen(false);
+          }}
+        />
       )}
     </>
   );

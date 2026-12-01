@@ -4,7 +4,7 @@
  * entre 08:00 e 18:30 de Brasília. Espaçar os envios evita disparos em rajada
  * (risco de bloqueio no WhatsApp).
  */
-export const INTERVAL_PRESETS = [5, 10, 15, 30] as const;
+export const INTERVAL_PRESETS = [5, 10, 15, 20, 30] as const;
 export const INTERVAL_MIN = 1;
 export const INTERVAL_MAX = 240;
 
@@ -58,3 +58,38 @@ export function brDateTime(iso: string): string {
     minute: "2-digit",
   });
 }
+
+export interface RotationNumber {
+  id: string;
+  label: string;
+  phone: string | null;
+}
+
+export interface RotationSlot extends RotationNumber {
+  /** Último agendamento pendente deste número (ou null). */
+  last: string | null;
+  /** Próximo horário livre deste número no rodízio. */
+  next: string;
+}
+
+/**
+ * Rodízio entre os números de WhatsApp: cada número tem a própria fila
+ * (último agendamento dele + intervalo, sempre das 08:00 às 18:30). O
+ * próximo envio vai para o número com o horário livre mais cedo; empate fica
+ * com a ordem da escala (principal primeiro). Assim os envios se alternam
+ * entre os números e nenhum dispara em rajada.
+ */
+export function rotationPlan(
+  numbers: RotationNumber[],
+  lastBySession: Record<string, string | null | undefined>,
+  minutes: number,
+  now: number = Date.now(),
+): { slots: RotationSlot[]; pick: RotationSlot | null } {
+  const slots = numbers.map((n) => ({ ...n, last: lastBySession[n.id] ?? null, next: sequenceSlot(lastBySession[n.id] ?? null, minutes, now) }));
+  let pick: RotationSlot | null = null;
+  for (const s of slots) if (!pick || s.next < pick.next) pick = s;
+  return { slots, pick };
+}
+
+/** "…8506" (final do número, para identificar sem mostrar tudo). */
+export const phoneTail = (phone: string | null | undefined) => (phone ? `…${phone.slice(-4)}` : "");
