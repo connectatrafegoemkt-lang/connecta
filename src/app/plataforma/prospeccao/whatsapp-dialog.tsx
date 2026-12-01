@@ -5,6 +5,7 @@ import { CalendarClock, CircleCheck, ExternalLink, ListOrdered, Loader2, Message
 import { INTERVAL_PRESETS } from "@/shared/schedule";
 import { PROSPECT_STATUS, STATUS_LABEL, type ProspectStatus } from "@/shared/prospects";
 import { openProspectChatAction, sendProspectAudioAction, sendProspectWhatsappAction } from "./actions";
+import { useRememberedInterval } from "@/components/use-remembered-interval";
 
 type Modo = "agora" | "agendar" | "sequencia";
 const MODOS: { id: Modo; label: string; icon: typeof Send }[] = [
@@ -49,10 +50,30 @@ export function WhatsappDialog({
   variant?: "icon" | "button";
 }) {
   const [open, setOpen] = useState(false);
-  const [mode, setMode] = useState<Modo>("agora");
+  const [mode, setModeState] = useState<Modo>("agora");
+  // lembra o último modo (ex.: Rodízio) para a próxima lead
+  useEffect(() => {
+    const restore = () => {
+      try {
+        const m = localStorage.getItem("connecta:prospeccao-modo");
+        if (m === "agora" || m === "agendar" || m === "sequencia") setModeState(m);
+      } catch {
+        /* navegador sem armazenamento */
+      }
+    };
+    restore();
+  }, []);
+  const setMode = (m: Modo) => {
+    setModeState(m);
+    try {
+      localStorage.setItem("connecta:prospeccao-modo", m);
+    } catch {
+      /* navegador sem armazenamento */
+    }
+  };
   // Ao enviar/agendar, a lead "A contatar" passa para "Contatado" (dá para trocar ou manter).
   const [etapa, setEtapa] = useState<string>(status === "novo" ? "contatado" : "");
-  const [interval, setIntervalMin] = useState("10");
+  const [interval, setIntervalMin] = useRememberedInterval();
   const [text, setText] = useState("");
   const [state, action, pending] = useActionState(async (prev: Awaited<ReturnType<typeof sendProspectWhatsappAction>>, fd: FormData) => {
     const r = await sendProspectWhatsappAction(prev, fd);

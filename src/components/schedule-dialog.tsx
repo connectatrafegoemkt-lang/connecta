@@ -6,6 +6,7 @@ import { AlarmClock, CircleCheck, ListOrdered, Loader2, Mic, Square, Trash2, Tri
 import { whatsappSendAction } from "@/app/(app)/actions";
 import { brDateTime, INTERVAL_PRESETS } from "@/shared/schedule";
 import { useVoiceRecorder } from "./use-voice-recorder";
+import { useRememberedInterval } from "@/components/use-remembered-interval";
 
 export type ScheduleMode = "agendar" | "rodizio";
 
@@ -42,7 +43,7 @@ export function ScheduleDialog({ contactId, name, initialMode, onClose }: { cont
   const [mode, setMode] = useState<ScheduleMode>(initialMode);
   const [text, setText] = useState("");
   const [when, setWhen] = useState(suggestion());
-  const [interval, setIntervalMin] = useState("10");
+  const [interval, setIntervalMin] = useRememberedInterval();
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [pending, start] = useTransition();
