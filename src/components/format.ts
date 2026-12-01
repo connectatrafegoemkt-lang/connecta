@@ -45,6 +45,22 @@ export function dayLabel(iso: string, now = new Date()): string {
 
 export const sameDay = (a: string, b: string) => dayKey(new Date(a)) === dayKey(new Date(b));
 
+/** Chave do dia (AAAA-MM-DD) em Brasília, para agrupar por dia. */
+export const dayKeyOf = (iso: string) => dayKey(new Date(iso));
+
+/** "Hoje, quinta-feira 04/12", "Amanhã, sexta-feira 05/12" ou "sábado, 06/12/2026". */
+export function weekdayLabel(iso: string, now = new Date()): string {
+  const d = new Date(iso);
+  const wd = d.toLocaleDateString("pt-BR", { weekday: "long", timeZone: TZ });
+  const dm = d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", timeZone: TZ });
+  const k = dayKey(d);
+  const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+  if (k === dayKey(now)) return `Hoje, ${wd} ${dm}`;
+  if (k === dayKey(new Date(now.getTime() + 86_400_000))) return `Amanhã, ${wd} ${dm}`;
+  if (k === dayKey(new Date(now.getTime() - 86_400_000))) return `Ontem, ${wd} ${dm}`;
+  return `${cap(wd)}, ${d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: TZ })}`;
+}
+
 /** Horário na lista de conversas: hora se hoje, "Ontem" ou a data. */
 export function listTime(iso: string | null | undefined, now = new Date()) {
   if (!iso) return "";
