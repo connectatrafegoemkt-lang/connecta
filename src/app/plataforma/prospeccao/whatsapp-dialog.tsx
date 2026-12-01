@@ -2,7 +2,7 @@
 
 import { useActionState, useEffect, useRef, useState, useTransition } from "react";
 import { CalendarClock, CircleCheck, ExternalLink, ListOrdered, Loader2, MessageCircle, Mic, Send, Square, Trash2, TriangleAlert, X, Zap } from "lucide-react";
-import { INTERVAL_PRESETS } from "@/shared/schedule";
+import { INTERVAL_PRESETS, WINDOW_LABEL } from "@/shared/schedule";
 import { fillQuickReply } from "@/shared/quick-reply";
 import { PROSPECT_STATUS, STATUS_LABEL, type ProspectStatus } from "@/shared/prospects";
 import { openProspectChatAction, sendProspectAudioAction, sendProspectWhatsappAction } from "./actions";
@@ -310,7 +310,7 @@ export function WhatsappDialog({
                     <option value="60">1 hora</option>
                   </select>
                   <span>depois da última mensagem agendada</span>
-                  <span className="w-full text-xs text-muted">Ex.: se a última está para 11:40, esta vai para 11:50 (com 10 min). Sem nenhuma agendada, conta a partir de agora.</span>
+                  <span className="w-full text-xs text-muted">Ex.: se a última está para 11:40, esta vai para 11:50 (com 10 min). Sempre das {WINDOW_LABEL}: passou das 18:30, continua às 08:00 do dia seguinte.</span>
                 </div>
               )}
 

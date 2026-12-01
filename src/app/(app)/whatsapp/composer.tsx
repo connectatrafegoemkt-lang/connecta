@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AlarmClock, ListOrdered, Loader2, Mic, Paperclip, Send, Square, Trash2, TriangleAlert, X, Zap } from "lucide-react";
-import { brDateTime, INTERVAL_PRESETS } from "@/shared/schedule";
+import { brDateTime, INTERVAL_PRESETS, WINDOW_LABEL } from "@/shared/schedule";
 import { fillQuickReply } from "@/shared/quick-reply";
 import { whatsappSendAction } from "../actions";
 import { useRememberedInterval } from "@/components/use-remembered-interval";
@@ -230,7 +230,7 @@ export function Composer({
                 <option value="45">45 min</option>
                 <option value="60">1 hora</option>
               </select>
-              <span className="text-xs text-muted">depois da última agendada</span>
+              <span className="text-xs text-muted">depois da última agendada · das {WINDOW_LABEL}</span>
             </>
           ) : (
             <input type="datetime-local" className="input w-auto py-1.5" value={scheduledAt} onChange={(e) => setScheduledAt(e.target.value)} />

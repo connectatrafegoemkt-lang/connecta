@@ -1,7 +1,8 @@
 /**
- * Agendamento "em sequência": cada nova mensagem vai para X minutos depois
- * da última que já está agendada (ex.: 11:40 → 11:50 → 12:00). Espaçar os
- * envios evita disparos em rajada (risco de bloqueio no WhatsApp).
+ * Agendamento "em sequência" (rodízio): cada nova mensagem vai para X minutos
+ * depois da última que já está agendada (ex.: 11:40 → 11:50 → 12:00), sempre
+ * entre 08:00 e 18:30 de Brasília. Espaçar os envios evita disparos em rajada
+ * (risco de bloqueio no WhatsApp).
  */
 export const INTERVAL_PRESETS = [5, 10, 15, 30] as const;
 export const INTERVAL_MIN = 1;
@@ -14,16 +15,37 @@ export function parseInterval(v: unknown): number | null {
   return Number.isInteger(n) && n >= INTERVAL_MIN && n <= INTERVAL_MAX ? n : null;
 }
 
+/** Janela do rodízio, no horário de Brasília: das 08:00 às 18:30. */
+export const WINDOW_START = { h: 8, m: 0 };
+export const WINDOW_END = { h: 18, m: 30 };
+export const WINDOW_LABEL = "08:00 às 18:30";
+
+// Brasília não tem horário de verão desde 2019: UTC−3 o ano todo.
+const BRT_OFFSET_MS = 3 * 3600_000;
+const minuteOfDay = (brt: Date) => brt.getUTCHours() * 60 + brt.getUTCMinutes();
+
+/** Encaixa um horário na janela: antes das 08:00 → 08:00 do mesmo dia; depois das 18:30 → 08:00 do dia seguinte. */
+export function fitWindow(t: number): number {
+  const brt = new Date(t - BRT_OFFSET_MS); // "relógio de Brasília" lido em UTC
+  const m = minuteOfDay(brt) + (brt.getUTCSeconds() || brt.getUTCMilliseconds() ? 1 : 0);
+  const start = WINDOW_START.h * 60 + WINDOW_START.m;
+  const end = WINDOW_END.h * 60 + WINDOW_END.m;
+  if (m >= start && m <= end) return t;
+  const day = Date.UTC(brt.getUTCFullYear(), brt.getUTCMonth(), brt.getUTCDate() + (m > end ? 1 : 0));
+  return day + start * 60_000 + BRT_OFFSET_MS;
+}
+
 /**
- * Próximo horário da sequência: última agendada + intervalo. Se não houver
- * nenhuma agendada no futuro, conta a partir de agora. Arredonda para o
- * minuto cheio seguinte.
+ * Próximo horário do rodízio: última agendada + intervalo (sem nenhuma
+ * agendada no futuro, conta a partir de agora), arredondado para o minuto
+ * cheio e sempre dentro da janela das 08:00 às 18:30 de Brasília: passou
+ * das 18:30, continua às 08:00 do dia seguinte.
  */
 export function sequenceSlot(lastIso: string | null, minutes: number, now: number = Date.now()): string {
   const last = lastIso ? Date.parse(lastIso) : NaN;
   const base = Number.isFinite(last) && last > now ? last : now;
-  const t = base + minutes * 60_000;
-  return new Date(Math.ceil(t / 60_000) * 60_000).toISOString();
+  const t = Math.ceil((base + minutes * 60_000) / 60_000) * 60_000;
+  return new Date(fitWindow(t)).toISOString();
 }
 
 /** "26/11 11:50" no horário de Brasília. */
