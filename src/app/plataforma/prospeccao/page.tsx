@@ -34,6 +34,7 @@ export default async function ProspeccaoPage({ searchParams }: PageProps<"/plata
   const etapa = typeof sp.etapa === "string" && (PROSPECT_STATUS as readonly string[]).includes(sp.etapa) ? sp.etapa : null;
   const q = typeof sp.q === "string" ? sp.q.trim().toLowerCase().slice(0, 100) : "";
   const ordem = sp.ordem === "recentes" || sp.ordem === "az" ? sp.ordem : "followup";
+  const agenda = sp.agenda === "falta" || sp.agenda === "agendadas" || sp.agenda === "enviadas" ? sp.agenda : null;
   // Planilhas do Google Sheets: lê as que não foram lidas nos últimos 5 min
   // (com tempo máximo, para a página não ficar presa se o Google demorar).
   await Promise.race([syncDueSheets(p).catch(() => 0), new Promise((r) => setTimeout(r, 8000))]);
@@ -48,7 +49,15 @@ export default async function ProspeccaoPage({ searchParams }: PageProps<"/plata
   const now = nowMs();
   // Agendadas: só as mensagens para leads da prospecção (pelo telefone) e
   // o nome clicável abre a ficha da lead.
-  const byPhone = new Map(all.filter((x) => x.phone).map((x) => [x.phone!, x.id]));
+  // Telefone → lead (com e sem o 9º dígito, como o WhatsApp guarda)
+  const phoneKeys = (ph: string) => {
+    const out = [ph];
+    const br = /^55(\d{2})(\d{8,9})$/.exec(ph);
+    if (br?.[2]!.length === 9 && br[2]!.startsWith("9")) out.push(`55${br[1]}${br[2]!.slice(1)}`);
+    if (br?.[2]!.length === 8) out.push(`55${br[1]}9${br[2]}`);
+    return out;
+  };
+  const byPhone = new Map(all.filter((x) => x.phone).flatMap((x) => phoneKeys(x.phone!).map((k) => [k, x.id] as const)));
   const scheduledAll = wa.scheduled ?? [];
   const scheduled = scheduledAll.filter((m) => m.contact_phone && byPhone.has(m.contact_phone));
   // Próximo envio agendado de cada lead (mostrado na lista e na ficha)
@@ -61,9 +70,16 @@ export default async function ProspeccaoPage({ searchParams }: PageProps<"/plata
   const due = all
     .filter((x) => isOpen(x.status) && x.next_followup_at && new Date(x.next_followup_at).getTime() <= eod)
     .sort((a, b) => a.next_followup_at!.localeCompare(b.next_followup_at!));
+  // Situação do agendamento de cada lead: agendada (esperando envio),
+  // enviada (já recebeu mensagem agendada) ou falta agendar.
+  const sentLeads = new Set((wa.scheduledSentPhones ?? []).flatMap((ph) => (byPhone.get(ph) ? [byPhone.get(ph)!] : [])));
+  const agendaOf = (id: string) => (scheduledByLead.has(id) ? "agendadas" : sentLeads.has(id) ? "enviadas" : "falta");
   const digits = q.replace(/\D/g, "");
-  const list = all
-    .filter((x) => (etapa ? x.status === etapa : x.status !== "perdido" && x.status !== "ganho"))
+  const inStage = all.filter((x) => (etapa ? x.status === etapa : x.status !== "perdido" && x.status !== "ganho"));
+  const agendaCounts = { falta: 0, agendadas: 0, enviadas: 0 };
+  for (const x of inStage) agendaCounts[agendaOf(x.id)]++;
+  const list = inStage
+    .filter((x) => !agenda || agendaOf(x.id) === agenda)
     .filter((x) =>
       !q ||
       [x.name, x.company, x.city, x.niche, x.email].some((v) => v?.toLowerCase().includes(q)) ||
@@ -87,9 +103,10 @@ export default async function ProspeccaoPage({ searchParams }: PageProps<"/plata
   ];
   const counts = new Map<string, number>();
   for (const x of all) counts.set(x.status, (counts.get(x.status) ?? 0) + 1);
-  const href = (e: string | null, lead?: string, o: string = ordem) => {
+  const href = (e: string | null, lead?: string, o: string = ordem, a: string | null = agenda) => {
     const u = new URLSearchParams();
     if (e) u.set("etapa", e);
+    if (a) u.set("agenda", a);
     if (q) u.set("q", q);
     if (o !== "followup") u.set("ordem", o);
     if (lead) u.set("lead", lead);
@@ -281,6 +298,7 @@ export default async function ProspeccaoPage({ searchParams }: PageProps<"/plata
           <form action="/plataforma/prospeccao" className="flex items-center gap-2">
             {etapa && <input type="hidden" name="etapa" value={etapa} />}
             {ordem !== "followup" && <input type="hidden" name="ordem" value={ordem} />}
+            {agenda && <input type="hidden" name="agenda" value={agenda} />}
             <label className="relative">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-subtle" />
               <input name="q" defaultValue={q} placeholder="Buscar nome, empresa, cidade…" className="input py-1.5 pl-9 text-sm" aria-label="Buscar" />
@@ -288,6 +306,27 @@ export default async function ProspeccaoPage({ searchParams }: PageProps<"/plata
           </form>
           </div>
         </div>
+        {wa.connected !== null && (
+          <div className="mt-3 flex flex-wrap items-center gap-1.5 px-5 text-sm" role="group" aria-label="Filtrar por agendamento">
+            <span className="mr-1 flex items-center gap-1 text-xs font-medium text-muted"><CalendarClock className="h-3.5 w-3.5" /> Agendamento:</span>
+            {([
+              [null, "Todas", inStage.length],
+              ["falta", "Falta agendar", agendaCounts.falta],
+              ["agendadas", "Agendadas", agendaCounts.agendadas],
+              ["enviadas", "Agendamento enviado", agendaCounts.enviadas],
+            ] as const).map(([k, l, n]) => (
+              <Link
+                key={k ?? "todas"}
+                href={href(etapa, undefined, ordem, k)}
+                scroll={false}
+                aria-current={agenda === k ? "true" : undefined}
+                className={`chip ${agenda === k ? "border-brand-500 bg-brand-500/10 font-medium text-accent-strong" : ""}`}
+              >
+                {l} <span className="text-subtle">{n}</span>
+              </Link>
+            ))}
+          </div>
+        )}
         {list.length === 0 ? (
           <div className="p-5">
             <EmptyState icon={Target} title="Nenhuma lead aqui" hint="Cadastre uma lead ou importe uma lista para começar a prospectar." />
@@ -319,6 +358,11 @@ export default async function ProspeccaoPage({ searchParams }: PageProps<"/plata
                       </td>
                       <td className="px-5 py-3">
                         <StatusBadge status={x.status} />
+                        {!scheduledByLead.has(x.id) && sentLeads.has(x.id) && (
+                          <span className="mt-1 flex items-center gap-1 whitespace-nowrap text-xs text-success" title="Já recebeu mensagem agendada">
+                            <CalendarClock className="h-3 w-3" /> Agendamento enviado
+                          </span>
+                        )}
                         {scheduledByLead.get(x.id)?.[0] && (
                           <span className="mt-1 flex items-center gap-1 whitespace-nowrap text-xs font-medium text-accent-strong" title="Mensagem de WhatsApp agendada">
                             <CalendarClock className="h-3 w-3" /> Agendada {dateTime(scheduledByLead.get(x.id)![0]!.scheduled_at)}
