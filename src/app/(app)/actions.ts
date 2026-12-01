@@ -43,7 +43,10 @@ import {
   renameWhatsappNumber,
   requestWhatsapp,
 } from "@/server/data/whatsapp";
-import { cancelScheduled, createQuickReply, deleteQuickReply, queueTextMessage, resolveSchedule, updateQuickReply } from "@/server/data/whatsapp-media";
+import { cancelScheduled, clearWrongNumber, createQuickReply, deleteFailedScheduled, deleteQuickReply, queueTextMessage, resolveSchedule, updateQuickReply } from "@/server/data/whatsapp-media";
+import { phoneVariants } from "@/server/data/contacts";
+import { getPlatformContext } from "@/server/platform";
+import { clearProspectPhone } from "@/server/prospects";
 import { brDateTime } from "@/shared/schedule";
 import { saveAiSettings, setContactAi, setSuggestionStatus, testAiReply } from "@/server/data/ai";
 
@@ -427,6 +430,48 @@ export async function createQuickReplyAction(_: ActionState, fd: FormData): Prom
     await createQuickReply(await getTenantContext(), parseOrThrow(quickReplySchema, pick(fd, ["shortcut", "title", "body"])));
     revalidateQuickReplies();
     return { ok: true, message: "Mensagem rápida criada." };
+  } catch (e) {
+    return toActionError(e);
+  }
+}
+
+/** Excluir um agendamento que deu erro. */
+export async function deleteFailedScheduledAction(id: string): Promise<ActionState> {
+  try {
+    await deleteFailedScheduled(await getTenantContext(), parseOrThrow(idSchema, id));
+    revalidatePath("/whatsapp/agendadas");
+    return { ok: true, message: "Agendamento excluído." };
+  } catch (e) {
+    return toActionError(e);
+  }
+}
+
+/**
+ * Apagar o número incorreto de um agendamento com erro: tira o telefone do
+ * contato, apaga os agendamentos dele que falhariam e, se for lead da
+ * prospecção da CONNECTA, tira o telefone da lead também (para não ser
+ * reagendada para o número errado).
+ */
+export async function clearWrongNumberAction(id: string): Promise<ActionState> {
+  try {
+    const ctx = await getTenantContext();
+    const { phone, removed } = await clearWrongNumber(ctx, parseOrThrow(idSchema, id));
+    let leads = 0;
+    if (phone) {
+      try {
+        const p = await getPlatformContext();
+        leads = await clearProspectPhone(p, phoneVariants(phone), `Número de WhatsApp incorreto removido (+${phone}).`);
+      } catch {
+        /* não é da equipe CONNECTA: só o contato do CRM */
+      }
+    }
+    revalidatePath("/whatsapp/agendadas");
+    revalidatePath("/whatsapp");
+    revalidatePath("/contatos");
+    revalidatePath("/plataforma/prospeccao");
+    const parts = [`Número ${phone ? `+${phone} ` : ""}apagado do contato`, `${removed} agendamento(s) removido(s)`];
+    if (leads) parts.push(`tirado de ${leads} lead(s) da prospecção`);
+    return { ok: true, message: `${parts.join("; ")}.` };
   } catch (e) {
     return toActionError(e);
   }
