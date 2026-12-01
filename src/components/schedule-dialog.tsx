@@ -4,7 +4,7 @@ import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AlarmClock, CircleCheck, ListOrdered, Loader2, Mic, Square, Trash2, TriangleAlert, X } from "lucide-react";
 import { whatsappSendAction } from "@/app/(app)/actions";
-import { brDateTime, INTERVAL_PRESETS } from "@/shared/schedule";
+import { brDateTime, INTERVAL_PRESETS, WINDOW_LABEL } from "@/shared/schedule";
 import { useVoiceRecorder } from "./use-voice-recorder";
 import { useRememberedInterval } from "@/components/use-remembered-interval";
 
@@ -131,7 +131,7 @@ export function ScheduleDialog({ contactId, name, initialMode, onClose }: { cont
                 </select>
                 <span>depois da última mensagem agendada</span>
               </label>
-              <p className="mt-1 text-xs text-muted">Ex.: a última está para 11:40 → esta vai para 11:50 (com 10 min). Sem nenhuma agendada, conta a partir de agora.</p>
+              <p className="mt-1 text-xs text-muted">Ex.: a última está para 11:40 → esta vai para 11:50 (com 10 min). Sempre das {WINDOW_LABEL}: passou das 18:30, continua às 08:00 do dia seguinte.</p>
             </div>
           )}
 
