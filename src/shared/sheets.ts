@@ -33,18 +33,41 @@ function decodeHtml(t: string): string {
     .replace(/&([a-z0-9#]+);/gi, (all, k) => ENTITIES[k] ?? all);
 }
 
-/** Abas (gid e nome) a partir da página htmlview do Google Sheets. */
+/**
+ * Abas (gid e nome) a partir da página htmlview do Google Sheets. A página
+ * muda de formato com o tempo; reconhece os botões de aba ("sheet-button-<gid>")
+ * e a lista em JavaScript ({name: "...", ..., gid: "..."}).
+ */
 export function parseSheetTabs(html: string): { gid: string; name: string }[] {
   const out: { gid: string; name: string }[] = [];
   const seen = new Set<string>();
-  const re = /id="sheet-button-(\d{1,15})"[^>]*>([\s\S]*?)<\/li>/g;
-  for (let m = re.exec(html); m; m = re.exec(html)) {
-    const name = decodeHtml(m[2]!.replace(/<[^>]*>/g, "")).replace(/\s+/g, " ").trim();
-    if (!name || seen.has(m[1]!)) continue;
-    seen.add(m[1]!);
-    out.push({ gid: m[1]!, name: name.slice(0, 100) });
-  }
+  const add = (gid: string, rawName: string) => {
+    const name = decodeHtml(decodeJs(rawName).replace(/<[^>]*>/g, "")).replace(/\s+/g, " ").trim();
+    if (!name || seen.has(gid)) return;
+    seen.add(gid);
+    out.push({ gid, name: name.slice(0, 100) });
+  };
+  const li = /id="sheet-button-(\d{1,15})"[^>]*>([\s\S]*?)<\/li>/g;
+  for (let m = li.exec(html); m; m = li.exec(html)) add(m[1]!, m[2]!);
+  const js = /name:\s*"((?:[^"\\]|\\.){1,200})"[^{}]{0,600}?gid:\s*"(\d{1,15})"/g;
+  for (let m = js.exec(html); m; m = js.exec(html)) add(m[2]!, m[1]!);
   return out;
+}
+
+/** Decodifica escapes de string JavaScript ("\x26", "\u00e7", "\/"). */
+function decodeJs(t: string): string {
+  return t
+    .replace(/\\x([0-9a-f]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    .replace(/\\u([0-9a-f]{4})/gi, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    .replace(/\\(.)/g, "$1");
+}
+
+/** Todos os gids citados na página (para planilhas de uma aba só, sem lista de abas). */
+export function sheetGidsIn(html: string): string[] {
+  const out = new Set<string>();
+  const re = /gid(?:=|\\x3d|\\u003d|":\s*"|:\s*")(\d{1,15})/gi;
+  for (let m = re.exec(html); m; m = re.exec(html)) out.add(m[1]!);
+  return [...out];
 }
 
 const normTab = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
@@ -56,9 +79,10 @@ export function findTab(tabs: { gid: string; name: string }[], name: string): { 
 }
 
 /** URL fixa de exportação em CSV (host e caminho montados aqui, nunca vindos do usuário). */
-export function sheetCsvUrl(sheetId: string, gid: string): string {
-  if (!/^[A-Za-z0-9_-]{20,100}$/.test(sheetId) || !/^[0-9]{1,15}$/.test(gid)) throw new Error("planilha inválida");
-  return `https://docs.google.com/spreadsheets/d/${sheetId}/export?format=csv&gid=${gid}`;
+export function sheetCsvUrl(sheetId: string, gid: string | null): string {
+  if (!/^[A-Za-z0-9_-]{20,100}$/.test(sheetId) || (gid !== null && !/^[0-9]{1,15}$/.test(gid))) throw new Error("planilha inválida");
+  // sem gid: o Google exporta a PRIMEIRA aba
+  return `https://docs.google.com/spreadsheets/d/${sheetId}/export?format=csv${gid === null ? "" : `&gid=${gid}`}`;
 }
 
 /** Leitor de CSV (RFC 4180): aspas, vírgulas e quebras de linha dentro de campos. */

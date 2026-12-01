@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findTab, mapHeader, parseCsv, parseSheetTabs, parseSheetUrl, sheetCsvUrl, sheetHtmlViewUrl, sheetToLeads } from "@/shared/sheets";
+import { findTab, mapHeader, parseCsv, parseSheetTabs, parseSheetUrl, sheetCsvUrl, sheetGidsIn, sheetHtmlViewUrl, sheetToLeads } from "@/shared/sheets";
 
 const ID = "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-xyz";
 
@@ -36,6 +36,19 @@ describe("link da planilha", () => {
     expect(findTab(tabs, "  leads compradas & cia ")?.gid).toBe("99");
     expect(findTab(tabs, "Outra")).toBeNull();
     expect(parseSheetTabs("<html>sem abas</html>")).toEqual([]);
+  });
+  it("lê a lista de abas em JavaScript e os gids de planilha com uma aba só", () => {
+    const js = `items.push({name: "LEADS COMPRADOS", pageUrl: "https:\\/\\/docs.google.com\\/spreadsheets\\/d\\/x\\/htmlview\\/sheet?headers\\x3dfalse\\x26gid\\x3d1299891917", gid: "1299891917", initialSheet: true});
+      items.push({name: "P\\u00e1gina 2", pageUrl: "", gid: "55"});`;
+    expect(parseSheetTabs(js)).toEqual([
+      { gid: "1299891917", name: "LEADS COMPRADOS" },
+      { gid: "55", name: "Página 2" },
+    ]);
+    expect(sheetGidsIn('<a href="/htmlview/sheet?headers=false&gid=1299891917">')).toEqual(["1299891917"]);
+    expect(sheetGidsIn("sheet?headers\\x3dfalse\\x26gid\\x3d42")).toEqual(["42"]);
+  });
+  it("sem gid, exporta a primeira aba", () => {
+    expect(sheetCsvUrl(ID, null)).toBe(`https://docs.google.com/spreadsheets/d/${ID}/export?format=csv`);
   });
 });
 
