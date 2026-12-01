@@ -3,6 +3,7 @@
 import { useActionState, useEffect, useRef, useState, useTransition } from "react";
 import { CalendarClock, CircleCheck, ExternalLink, ListOrdered, Loader2, MessageCircle, Mic, Send, Square, Trash2, TriangleAlert, X, Zap } from "lucide-react";
 import { INTERVAL_PRESETS } from "@/shared/schedule";
+import { PROSPECT_STATUS, STATUS_LABEL, type ProspectStatus } from "@/shared/prospects";
 import { openProspectChatAction, sendProspectAudioAction, sendProspectWhatsappAction } from "./actions";
 
 type Modo = "agora" | "agendar" | "sequencia";
@@ -34,8 +35,11 @@ export function WhatsappDialog({
   phone,
   quickReplies,
   connected,
+  status,
   variant = "icon",
 }: {
+  /** Etapa atual da lead (para sugerir a próxima ao enviar/agendar). */
+  status?: string;
   id: string;
   name: string;
   phone: string | null;
@@ -46,6 +50,8 @@ export function WhatsappDialog({
 }) {
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<Modo>("agora");
+  // Ao enviar/agendar, a lead "A contatar" passa para "Contatado" (dá para trocar ou manter).
+  const [etapa, setEtapa] = useState<string>(status === "novo" ? "contatado" : "");
   const [interval, setIntervalMin] = useState("10");
   const [text, setText] = useState("");
   const [state, action, pending] = useActionState(async (prev: Awaited<ReturnType<typeof sendProspectWhatsappAction>>, fd: FormData) => {
@@ -259,6 +265,13 @@ export function WhatsappDialog({
                   <input type="datetime-local" name="scheduled_at" required defaultValue={suggestion()} className="input w-auto py-1.5 text-sm" aria-label="Data e hora do envio" />
                 )}
               </div>
+              <label className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="text-muted">Mover lead para</span>
+                <select name="etapa" value={etapa} onChange={(e) => setEtapa(e.target.value)} className="input w-auto py-1 text-sm" aria-label="Mover lead para a etapa">
+                  <option value="">Manter{status ? `: ${STATUS_LABEL[status as ProspectStatus] ?? status}` : ""}</option>
+                  {PROSPECT_STATUS.filter((s2) => s2 !== status).map((s2) => <option key={s2} value={s2}>{STATUS_LABEL[s2]}</option>)}
+                </select>
+              </label>
               {mode === "sequencia" && (
                 <div className="flex flex-wrap items-center gap-2 rounded-lg bg-brand-500/5 p-2 text-sm">
                   <ListOrdered className="h-4 w-4 shrink-0 text-accent" />
