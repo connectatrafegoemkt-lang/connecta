@@ -32,7 +32,18 @@ describe("sequenceSlot", () => {
     expect(sequenceSlot(null, 10, at("2026-11-27T02:30:00Z"))).toBe("2026-11-27T11:00:00.000Z"); // 23:30 do dia 26 → 08:00 do 27
   });
   it("fitWindow vira o mês e o ano", () => {
-    expect(new Date(fitWindow(at("2026-12-31T22:00:00Z"))).toISOString()).toBe("2027-01-01T11:00:00.000Z"); // 31/12 19:00 → 01/01 08:00
+    // qui 31/12/2026 19:00 → sex 01/01/2027 08:00
+    expect(new Date(fitWindow(at("2026-12-31T22:00:00Z"))).toISOString()).toBe("2027-01-01T11:00:00.000Z");
+  });
+  it("pula sábado e domingo: sexta depois das 18:30 vai para segunda 08:00", () => {
+    // sex 04/12/2026 18:25 + 10 min → seg 07/12 08:00
+    expect(sequenceSlot("2026-12-04T21:25:00Z", 10, at("2026-12-04T12:00:00Z"))).toBe("2026-12-07T11:00:00.000Z");
+    // sábado ao meio-dia → segunda 08:00
+    expect(new Date(fitWindow(at("2026-12-05T15:00:00Z"))).toISOString()).toBe("2026-12-07T11:00:00.000Z");
+    // domingo de madrugada → segunda 08:00
+    expect(new Date(fitWindow(at("2026-12-06T05:00:00Z"))).toISOString()).toBe("2026-12-07T11:00:00.000Z");
+    // segunda 10:00 fica como está
+    expect(fitWindow(at("2026-12-07T13:00:00Z"))).toBe(at("2026-12-07T13:00:00Z"));
   });
 });
 
