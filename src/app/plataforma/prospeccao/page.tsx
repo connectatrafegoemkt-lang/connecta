@@ -50,6 +50,12 @@ export default async function ProspeccaoPage({ searchParams }: PageProps<"/plata
   const byPhone = new Map(all.filter((x) => x.phone).map((x) => [x.phone!, x.id]));
   const scheduledAll = wa.scheduled ?? [];
   const scheduled = scheduledAll.filter((m) => m.contact_phone && byPhone.has(m.contact_phone));
+  // Próximo envio agendado de cada lead (mostrado na lista e na ficha)
+  const scheduledByLead = new Map<string, typeof scheduled>();
+  for (const m of [...scheduled].sort((a, b) => a.scheduled_at.localeCompare(b.scheduled_at))) {
+    const lead = byPhone.get(m.contact_phone!)!;
+    scheduledByLead.set(lead, [...(scheduledByLead.get(lead) ?? []), m]);
+  }
   const eod = endOfTodaySP();
   const due = all
     .filter((x) => isOpen(x.status) && x.next_followup_at && new Date(x.next_followup_at).getTime() <= eod)
@@ -211,7 +217,7 @@ export default async function ProspeccaoPage({ searchParams }: PageProps<"/plata
                   <span className={`flex items-center gap-1 text-xs ${late ? "font-medium text-danger" : "text-muted"}`}>
                     <CalendarClock className="h-3.5 w-3.5" /> {late ? "Atrasado · " : ""}{dateTime(x.next_followup_at)}
                   </span>
-                  <WhatsappDialog id={x.id} name={x.name} phone={x.phone} quickReplies={wa.quickReplies} connected={wa.connected} />
+                  <WhatsappDialog id={x.id} name={x.name} phone={x.phone} status={x.status} quickReplies={wa.quickReplies} connected={wa.connected} />
                           <ContactButtons phone={x.phone} name={x.name} />
                 </li>
               );
@@ -306,7 +312,15 @@ export default async function ProspeccaoPage({ searchParams }: PageProps<"/plata
                           {[x.company, x.area ?? x.niche, x.city].filter(Boolean).join(" · ") || phoneFmt(x.phone)}
                         </span>
                       </td>
-                      <td className="px-5 py-3"><StatusBadge status={x.status} /></td>
+                      <td className="px-5 py-3">
+                        <StatusBadge status={x.status} />
+                        {scheduledByLead.get(x.id)?.[0] && (
+                          <span className="mt-1 flex items-center gap-1 whitespace-nowrap text-xs font-medium text-accent-strong" title="Mensagem de WhatsApp agendada">
+                            <CalendarClock className="h-3 w-3" /> Agendada {dateTime(scheduledByLead.get(x.id)![0]!.scheduled_at)}
+                            {scheduledByLead.get(x.id)!.length > 1 && <span className="text-subtle">+{scheduledByLead.get(x.id)!.length - 1}</span>}
+                          </span>
+                        )}
+                      </td>
                       <td className={`whitespace-nowrap px-5 py-3 ${late ? "font-medium text-danger" : "text-muted"}`}>
                         {x.next_followup_at ? dateTime(x.next_followup_at) : "—"}
                       </td>
@@ -317,7 +331,7 @@ export default async function ProspeccaoPage({ searchParams }: PageProps<"/plata
                       <td className="whitespace-nowrap px-5 py-3 text-right tabular-nums">{Number(x.value_cents) ? brl(Number(x.value_cents)) : "—"}</td>
                       <td className="relative z-10 px-5 py-3">
                         <span className="flex items-center justify-end gap-1">
-                          <WhatsappDialog id={x.id} name={x.name} phone={x.phone} quickReplies={wa.quickReplies} connected={wa.connected} />
+                          <WhatsappDialog id={x.id} name={x.name} phone={x.phone} status={x.status} quickReplies={wa.quickReplies} connected={wa.connected} />
                           <ContactButtons phone={x.phone} name={x.name} />
                           {x.instagram && (
                             <a href={instagramUrl(x.instagram)} target="_blank" rel="noopener noreferrer" className="icon-btn h-8 w-8" title={`@${x.instagram}`} aria-label={`Instagram de ${x.name}`}>
@@ -335,7 +349,7 @@ export default async function ProspeccaoPage({ searchParams }: PageProps<"/plata
           </div>
         )}
       </section>
-      {opened && <ProspectDrawer key={opened.id} prospect={opened} closeHref={href(etapa)} wa={wa} />}
+      {opened && <ProspectDrawer key={opened.id} prospect={opened} closeHref={href(etapa)} wa={wa} scheduled={scheduledByLead.get(opened.id) ?? []} />}
     </div>
   );
 }

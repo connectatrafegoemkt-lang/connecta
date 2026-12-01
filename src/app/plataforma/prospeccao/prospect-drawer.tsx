@@ -25,6 +25,8 @@ import { ACTIVITY_LABEL, ACTIVITY_TYPES, instagramUrl, PROSPECT_STATUS, STATUS_L
 import { deleteProspectAction, logContactAction, updateProspectAction } from "./actions";
 import { ContactButtons, FollowupPicker, StatusBadge } from "./bits";
 import { WhatsappDialog, type QuickReplyOpt } from "./whatsapp-dialog";
+import { ScheduledList, type ScheduledItem } from "@/components/scheduled-list";
+import { cancelScheduledAction } from "@/app/(app)/actions";
 
 export interface DrawerProspect {
   id: string;
@@ -55,9 +57,12 @@ export function ProspectDrawer({
   prospect: x,
   closeHref,
   wa,
+  scheduled = [],
 }: {
   prospect: DrawerProspect;
   closeHref: string;
+  /** Mensagens de WhatsApp agendadas para esta lead. */
+  scheduled?: ScheduledItem[];
   wa: { connected: boolean | null; quickReplies: QuickReplyOpt[] };
 }) {
   const router = useRouter();
@@ -92,19 +97,32 @@ export function ProspectDrawer({
                 </a>
               )}
               {x.next_followup_at && <span className="chip gap-1"><CalendarClock className="h-3 w-3" /> {dateTime(x.next_followup_at)}</span>}
+              {scheduled[0] && (
+                <span className="chip gap-1 border-brand-500/40 text-accent-strong" title="Mensagem de WhatsApp agendada">
+                  <MessageSquarePlus className="h-3 w-3" /> Agendada {dateTime(scheduled[0].scheduled_at)}{scheduled.length > 1 ? ` +${scheduled.length - 1}` : ""}
+                </span>
+              )}
             </div>
           </div>
           <button type="button" className="icon-btn" aria-label="Fechar" onClick={close}><X className="h-5 w-5" /></button>
         </header>
 
         <div className="flex items-center gap-2 border-b border-line px-5 py-2.5">
-          <WhatsappDialog id={x.id} name={x.name} phone={x.phone} quickReplies={wa.quickReplies} connected={wa.connected} variant="button" />
+          <WhatsappDialog id={x.id} name={x.name} phone={x.phone} status={x.status} quickReplies={wa.quickReplies} connected={wa.connected} variant="button" />
           <ContactButtons phone={x.phone} name={x.name} />
           {x.phone && <span className="text-sm text-muted">{phoneFmt(x.phone)}</span>}
           <Link href={`/plataforma/prospeccao/${x.id}`} className="btn-ghost btn-sm ml-auto"><ExternalLink className="h-3.5 w-3.5" /> Página</Link>
         </div>
 
         <div className="flex-1 space-y-6 overflow-y-auto px-5 py-5">
+          {scheduled.length > 0 && (
+            <section>
+              <h3 className="section-title text-sm"><CalendarClock className="h-4 w-4 text-accent" /> Mensagens agendadas</h3>
+              <div className="mt-2">
+                <ScheduledList items={scheduled} cancel={cancelScheduledAction} canCancel />
+              </div>
+            </section>
+          )}
           <section>
             <h3 className="section-title text-sm"><MessageSquarePlus className="h-4 w-4 text-accent" /> Registrar contato / follow-up</h3>
             <ActionForm action={logContactAction} resetOnSuccess className="mt-3 space-y-3" submitLabel="Registrar" submitClassName="btn-primary btn-sm">

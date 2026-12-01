@@ -21,7 +21,7 @@ import {
 } from "@/server/prospects";
 import { localToIso, parseOrThrow, pick, reaisToCents, toActionError, type ActionState } from "@/server/forms";
 import { idSchema, prospectLogSchema, prospectSchema } from "@/server/validation";
-import { parseProspectList } from "@/shared/prospects";
+import { parseProspectList, PROSPECT_STATUS, STATUS_LABEL, type ProspectStatus } from "@/shared/prospects";
 
 const FIELDS = ["name", "company", "phone", "email", "city", "niche", "area", "instagram", "source", "status", "notes"];
 
@@ -186,6 +186,12 @@ async function ownContactFor(prospectId: string) {
   return { p, ctx, x, contactId };
 }
 
+/** Etapa escolhida na janela de WhatsApp ("" = manter). */
+function etapaFrom(fd: FormData): ProspectStatus | null {
+  const v = String(fd.get("etapa") ?? "");
+  return (PROSPECT_STATUS as readonly string[]).includes(v) ? (v as ProspectStatus) : null;
+}
+
 const brTime = (iso: string) =>
   new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
@@ -202,15 +208,18 @@ export async function sendProspectWhatsappAction(_: ActionState, fd: FormData): 
     const scheduled = await resolveSchedule(ctx, { scheduledAt: picked, interval: modo === "sequencia" ? fd.get("intervalo") : null });
     if (scheduled) await queueTextMessage(ctx, contactId, body, scheduled);
     else await queueWhatsappMessage(ctx, contactId, body);
+    const etapa = etapaFrom(fd);
     await logProspectContact(p, id, {
       type: scheduled ? "nota" : "whatsapp",
       body: scheduled ? `Mensagem de WhatsApp agendada para ${brTime(scheduled)}:\n${body}` : body,
       next_followup_at: x.next_followup_at,
+      status: etapa && etapa !== x.status ? etapa : undefined,
     });
     revalidatePath("/plataforma/prospeccao");
     revalidatePath(`/plataforma/prospeccao/${id}`);
     revalidatePath("/whatsapp");
-    return { ok: true, message: scheduled ? `Mensagem agendada para ${brTime(scheduled)}.` : "Mensagem enviada para a fila do WhatsApp." };
+    const moved = etapa && etapa !== x.status ? ` Lead movida para "${STATUS_LABEL[etapa]}".` : "";
+    return { ok: true, message: (scheduled ? `Mensagem agendada para ${brTime(scheduled)}.` : "Mensagem enviada para a fila do WhatsApp.") + moved };
   } catch (e) {
     return toActionError(e);
   }
@@ -229,15 +238,18 @@ export async function sendProspectAudioAction(_: ActionState, fd: FormData): Pro
     const { p, ctx, x, contactId } = await ownContactFor(id);
     const scheduled = await resolveSchedule(ctx, { scheduledAt: picked, interval: modo === "sequencia" ? fd.get("intervalo") : null });
     await queueMediaMessage(ctx, { contactId, file, caption: "", scheduledAt: scheduled, asVoice: true });
+    const etapa = etapaFrom(fd);
     await logProspectContact(p, id, {
       type: scheduled ? "nota" : "whatsapp",
       body: scheduled ? `Áudio de WhatsApp agendado para ${brTime(scheduled)}.` : "[áudio enviado pelo WhatsApp]",
       next_followup_at: x.next_followup_at,
+      status: etapa && etapa !== x.status ? etapa : undefined,
     });
     revalidatePath("/plataforma/prospeccao");
     revalidatePath(`/plataforma/prospeccao/${id}`);
     revalidatePath("/whatsapp");
-    return { ok: true, message: scheduled ? `Áudio agendado para ${brTime(scheduled)}.` : "Áudio enviado para a fila do WhatsApp." };
+    const moved = etapa && etapa !== x.status ? ` Lead movida para "${STATUS_LABEL[etapa]}".` : "";
+    return { ok: true, message: (scheduled ? `Áudio agendado para ${brTime(scheduled)}.` : "Áudio enviado para a fila do WhatsApp.") + moved };
   } catch (e) {
     return toActionError(e);
   }
