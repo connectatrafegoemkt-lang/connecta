@@ -75,7 +75,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
     "/dashboard",
     ...(seesContacts ? ["/contatos", "/funil"] : []),
     "/tarefas",
-    ...(can(ctx, "whatsapp.ver") ? ["/whatsapp"] : []),
+    ...(can(ctx, "whatsapp.ver") ? ["/whatsapp", "/whatsapp/agendadas"] : []),
     ...(can(ctx, "ia.configurar") ? ["/atendimento-ia"] : []),
     ...(can(ctx, "equipe.gerenciar") ? ["/equipe"] : []),
     "/configuracoes",
@@ -145,12 +145,12 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
       <div className="flex min-w-0 flex-1 flex-col">
         <LiveAlerts enabled={can(ctx, "whatsapp.ver")} />
         <header className="sticky top-0 z-20 border-b border-line bg-page/85 px-3 pb-2 pt-3 backdrop-blur-xl md:hidden">
-          <div className="mb-2 flex items-center justify-between px-1">
-            <div className="flex items-center gap-2">
+          <div className="mb-2 flex items-center justify-between gap-2 px-1">
+            <div className="flex min-w-0 flex-1 items-center gap-2">
               <LogoMark size={34} />
               <span className="truncate text-sm font-semibold">{ctx.tenantName}</span>
             </div>
-            <div className="flex items-center gap-1">
+            <div className="flex shrink-0 items-center gap-1">
             <ThemeToggle initial={theme} compact />
             {can(ctx, "whatsapp.ver") && <SoundToggle />}
             {platform && (

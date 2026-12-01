@@ -4,6 +4,7 @@ import { badRequest, fromDbError, notFound } from "../errors";
 import { extFromMime, safeName } from "@/shared/media-names";
 import { pickSendingNumber } from "./whatsapp";
 import { INTERVAL_MAX, INTERVAL_MIN, parseInterval, sequenceSlot } from "@/shared/schedule";
+import { displayName } from "@/shared/contact-name";
 
 export type MediaKind = "audio" | "image" | "video" | "document";
 export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
@@ -196,6 +197,54 @@ export async function listScheduledMessages(ctx: TenantContext, limit = 200): Pr
   return (data as unknown as (Omit<ScheduledMessage, "contact_name" | "contact_phone"> & { contacts: { name: string; phone: string | null } | null })[]).map(
     ({ contacts, ...r }) => ({ ...r, contact_name: contacts?.name ?? "Contato", contact_phone: contacts?.phone ?? null }),
   );
+}
+
+export type ScheduledFilter = "pendentes" | "enviadas" | "erro";
+
+export interface ScheduledRow extends ScheduledMessage {
+  status: string;
+  error: string | null;
+  updated_at: string;
+}
+
+/**
+ * Todas as mensagens agendadas do tenant da sessão: a enviar (da mais
+ * próxima à mais distante), já enviadas ou com erro (das mais recentes).
+ */
+export async function listScheduledAll(ctx: TenantContext, filter: ScheduledFilter, limit = 300): Promise<ScheduledRow[]> {
+  const status = filter === "pendentes" ? ["pendente", "enviando"] : filter === "enviadas" ? ["enviado"] : ["erro"];
+  const { data, error } = await ctx.db
+    .select(
+      "whatsapp_outbox",
+      "id, body, scheduled_at, media_kind, media_filename, session_id, contact_id, status, error, updated_at, contacts(name, phone, whatsapp_name)",
+    )
+    .in("status", status)
+    .not("scheduled_at", "is", null)
+    .order("scheduled_at", { ascending: filter === "pendentes" })
+    .limit(limit);
+  if (error) throw fromDbError(error);
+  return (
+    data as unknown as (Omit<ScheduledRow, "contact_name" | "contact_phone"> & {
+      contacts: { name: string; phone: string | null; whatsapp_name: string | null } | null;
+    })[]
+  ).map(({ contacts, ...r }) => ({
+    ...r,
+    contact_name: contacts ? displayName(contacts) : "Contato",
+    contact_phone: contacts?.phone ?? null,
+  }));
+}
+
+/** Quantas mensagens agendadas há em cada situação (para as abas). */
+export async function countScheduledByStatus(ctx: TenantContext): Promise<Record<ScheduledFilter, number>> {
+  const count = async (st: string[]) => {
+    const { count: n } = await ctx.db
+      .select("whatsapp_outbox", "id", { count: "exact", head: true })
+      .in("status", st)
+      .not("scheduled_at", "is", null);
+    return n ?? 0;
+  };
+  const [pendentes, enviadas, erro] = await Promise.all([count(["pendente", "enviando"]), count(["enviado"]), count(["erro"])]);
+  return { pendentes, enviadas, erro };
 }
 
 /**

@@ -232,7 +232,10 @@ export default async function ProspeccaoPage({ searchParams }: PageProps<"/plata
         <details className="card" open={scheduled.length > 0 && scheduled.length <= 5}>
           <summary className="flex cursor-pointer list-none items-center justify-between gap-2">
             <span className="section-title"><CalendarClock className="h-4 w-4 text-accent" /> Mensagens agendadas</span>
-            <span className="text-xs text-muted">{scheduled.length} esperando envio</span>
+            <span className="flex items-center gap-3 text-xs text-muted">
+              {scheduled.length} esperando envio
+              <Link href="/whatsapp/agendadas" className="font-medium text-accent hover:underline">Ver todas</Link>
+            </span>
           </summary>
           <div className="mt-2">
             <ScheduledList

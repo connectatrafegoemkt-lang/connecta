@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Bot,
+  CalendarClock,
   LayoutDashboard,
   ListTodo,
   MessageCircle,
@@ -20,6 +21,7 @@ export const NAV: { href: string; label: string; icon: LucideIcon }[] = [
   { href: "/funil", label: "Funil", icon: SquareKanban },
   { href: "/tarefas", label: "Tarefas", icon: ListTodo },
   { href: "/whatsapp", label: "WhatsApp", icon: MessageCircle },
+  { href: "/whatsapp/agendadas", label: "Agendadas", icon: CalendarClock },
   { href: "/atendimento-ia", label: "Atendimento IA", icon: Bot },
   { href: "/equipe", label: "Equipe", icon: UserCog },
   { href: "/configuracoes", label: "Configurações", icon: Settings },
@@ -27,7 +29,10 @@ export const NAV: { href: string; label: string; icon: LucideIcon }[] = [
 
 function useActive(href: string) {
   const path = usePathname();
-  return path === href || path.startsWith(`${href}/`);
+  if (path === href) return true;
+  if (!path.startsWith(`${href}/`)) return false;
+  // um item mais específico (ex.: /whatsapp/agendadas) ganha do mais geral (/whatsapp)
+  return !NAV.some((n) => n.href !== href && n.href.startsWith(`${href}/`) && (path === n.href || path.startsWith(`${n.href}/`)));
 }
 
 export function SideNavLink({ href, label, icon: Icon }: (typeof NAV)[number]) {

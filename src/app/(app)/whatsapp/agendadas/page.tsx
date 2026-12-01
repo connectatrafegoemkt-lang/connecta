@@ -1,39 +1,74 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ArrowLeft, CalendarClock } from "lucide-react";
+import { CalendarClock } from "lucide-react";
 import { can, getTenantContext } from "@/server/context";
-import { listScheduledMessages } from "@/server/data/whatsapp-media";
+import { countScheduledByStatus, listScheduledAll, type ScheduledFilter } from "@/server/data/whatsapp-media";
 import { listWhatsappNumbers } from "@/server/data/whatsapp";
 import { PageHeader } from "@/components/page-header";
-import { ScheduledList } from "@/components/scheduled-list";
 import { cancelScheduledAction } from "../../actions";
+import { ScheduledTable, type ScheduledTableRow } from "./table";
 
 export const metadata = { title: "Mensagens agendadas" };
 
-/** Todas as mensagens de WhatsApp agendadas da empresa, em um só lugar. */
-export default async function AgendadasPage() {
+const TABS: { id: ScheduledFilter; label: string }[] = [
+  { id: "pendentes", label: "A enviar" },
+  { id: "enviadas", label: "Enviadas" },
+  { id: "erro", label: "Com erro" },
+];
+
+/**
+ * Todas as mensagens de WhatsApp agendadas da empresa, por dia: horário,
+ * contato e número dele, e por qual número nosso a mensagem sai.
+ */
+export default async function AgendadasPage({ searchParams }: PageProps<"/whatsapp/agendadas">) {
   const ctx = await getTenantContext();
   if (!can(ctx, "whatsapp.ver")) redirect("/dashboard");
-  const [items, numbers] = await Promise.all([listScheduledMessages(ctx), listWhatsappNumbers(ctx)]);
-  const label = new Map(numbers.map((n) => [n.id, n.label]));
-  const primary = numbers.find((n) => n.is_primary)?.label ?? null;
+  const sp = await searchParams;
+  const filtro: ScheduledFilter = sp.filtro === "enviadas" || sp.filtro === "erro" ? sp.filtro : "pendentes";
+  const [items, counts, numbers] = await Promise.all([listScheduledAll(ctx, filtro), countScheduledByStatus(ctx), listWhatsappNumbers(ctx)]);
+  const byId = new Map(numbers.map((n) => [n.id, n]));
+  const primary = numbers.find((n) => n.is_primary) ?? numbers[0];
+
+  const rows: ScheduledTableRow[] = items.map((m) => {
+    const from = (m.session_id ? byId.get(m.session_id) : undefined) ?? primary;
+    return {
+      id: m.id,
+      body: m.body,
+      scheduled_at: m.scheduled_at,
+      media_kind: m.media_kind,
+      media_filename: m.media_filename,
+      contact_id: m.contact_id,
+      contact_name: m.contact_name,
+      contact_phone: m.contact_phone,
+      from_label: from?.label ?? null,
+      from_phone: from?.phone ?? null,
+      status: m.status,
+      error: m.error,
+      updated_at: m.updated_at,
+    };
+  });
 
   return (
     <div className="space-y-6">
-      <Link href="/whatsapp" className="btn-ghost btn-sm"><ArrowLeft className="h-4 w-4" /> Conversas</Link>
       <PageHeader
         icon={CalendarClock}
         title="Mensagens agendadas"
-        subtitle={`${items.length} mensagem(ns) esperando a data de envio. Para mudar o texto ou o horário, cancele e agende de novo.`}
+        subtitle="Todas as mensagens agendadas, por dia: horário, para quem vai e por qual número nosso sai."
       />
-      <section className="card">
-        <ScheduledList
-          items={items.map((m) => ({ ...m, number_label: numbers.length > 1 ? (m.session_id ? label.get(m.session_id) : primary) ?? null : null }))}
-          cancel={cancelScheduledAction}
-          canCancel={can(ctx, "whatsapp.enviar")}
-          empty="Nenhuma mensagem agendada. Para agendar, abra uma conversa e use o relógio ao lado do campo de mensagem."
-        />
-      </section>
+      <nav className="flex flex-wrap gap-2" aria-label="Situação">
+        {TABS.map((t) => (
+          <Link
+            key={t.id}
+            href={t.id === "pendentes" ? "/whatsapp/agendadas" : `/whatsapp/agendadas?filtro=${t.id}`}
+            aria-current={filtro === t.id ? "page" : undefined}
+            className={`chip gap-1.5 px-3 py-1.5 text-sm ${filtro === t.id ? "border-brand-500 bg-brand-500/10 font-medium text-accent-strong" : ""}`}
+          >
+            {t.label}
+            <span className={`rounded-full px-1.5 text-xs ${t.id === "erro" && counts.erro > 0 ? "bg-danger/15 text-danger" : "bg-surface-2 text-muted"}`}>{counts[t.id]}</span>
+          </Link>
+        ))}
+      </nav>
+      <ScheduledTable rows={rows} filter={filtro} cancel={cancelScheduledAction} canCancel={can(ctx, "whatsapp.enviar")} />
     </div>
   );
 }
