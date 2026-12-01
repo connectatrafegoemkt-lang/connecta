@@ -2,7 +2,7 @@ import "server-only";
 import type { PlatformContext } from "./platform";
 import { badRequest, fromDbError, notFound } from "./errors";
 import type { ImportRow } from "@/shared/prospects";
-import { findTab, parseSheetTabs, parseSheetUrl, sheetCsvUrl, sheetHtmlViewUrl, sheetToLeads, type SheetLead } from "@/shared/sheets";
+import { findTab, parseSheetTabs, parseSheetUrl, sheetCsvUrl, sheetGidsIn, sheetHtmlViewUrl, sheetToLeads, type SheetLead } from "@/shared/sheets";
 import type { ProspectInput, ProspectLogInput } from "./validation";
 
 /**
@@ -111,16 +111,19 @@ export async function listSheetSources(p: PlatformContext): Promise<SheetSource[
 const SHARE_MSG = 'Não consegui abrir a planilha: ela não está aberta para leitura. No Google Sheets, clique em Compartilhar → "Qualquer pessoa com o link" → Leitor.';
 const OFFICE_MSG =
   "Essa planilha é um arquivo do Excel (.xlsx) aberto no Google, e o Google não deixa ler esse tipo de arquivo. No Google Sheets, vá em Arquivo → Salvar como Planilhas Google e conecte o link da planilha nova.";
-const TAB_MSG = 'Não encontrei essa aba na planilha. Escreva o nome da aba no campo "Aba" (ex.: Página2) e conecte de novo.';
+const TAB_MSG = 'Não encontrei essa aba na planilha. Desconecte e conecte de novo: deixe o campo "Aba" vazio para usar a primeira aba, ou escreva o nome exato da aba.';
 
-/** Abas da planilha (gid + nome), lidas da página pública htmlview. null = não deu para ler. */
-async function fetchSheetTabs(sheetId: string): Promise<{ gid: string; name: string }[] | null> {
+/**
+ * Abas da planilha (gid + nome), lidas da página pública htmlview.
+ * null = não deu para ler a página; `gids` = códigos citados na página
+ * (ajuda quando a planilha tem uma aba só e a página não lista as abas).
+ */
+async function fetchSheetTabs(sheetId: string): Promise<{ tabs: { gid: string; name: string }[]; gids: string[] } | null> {
   try {
     const res = await fetch(sheetHtmlViewUrl(sheetId), { redirect: "follow", signal: AbortSignal.timeout(12_000), cache: "no-store" });
     if (!res.ok || /accounts\.google\.com/.test(res.url)) return null;
     const html = await readCapped(res, 4 * 1024 * 1024);
-    const tabs = parseSheetTabs(html);
-    return tabs.length ? tabs : null;
+    return { tabs: parseSheetTabs(html), gids: sheetGidsIn(html) };
   } catch {
     return null;
   }
@@ -132,17 +135,18 @@ export async function addSheetSource(p: PlatformContext, input: { name: string; 
   if (parsed.officeFile) throw badRequest(OFFICE_MSG);
   let gid = parsed.gid;
   const tab = input.tab?.trim();
-  if (tab) {
+  if (tab && !parsed.hasGid) {
     // aba pelo nome (no celular o link não traz o código da aba)
-    const tabs = await fetchSheetTabs(parsed.sheetId);
-    if (!tabs) throw badRequest('Não consegui ler as abas da planilha. Confira se ela está em Compartilhar → "Qualquer pessoa com o link" → Leitor.');
-    const found = findTab(tabs, tab);
-    if (!found) throw badRequest(`Não achei a aba "${tab}". Abas desta planilha: ${tabs.map((t) => t.name).join(", ")}.`);
-    gid = found.gid;
-  } else if (!parsed.hasGid) {
-    // link sem aba: usa a primeira aba de verdade (nem sempre é a de código 0)
-    const tabs = await fetchSheetTabs(parsed.sheetId);
-    if (tabs?.[0]) gid = tabs[0].gid;
+    const page = await fetchSheetTabs(parsed.sheetId);
+    const found = page ? findTab(page.tabs, tab) : null;
+    if (found) gid = found.gid;
+    else if (page && page.tabs.length === 0 && page.gids.length === 1) gid = page.gids[0]!; // planilha de uma aba só
+    else if (page && page.tabs.length > 0)
+      throw badRequest(`Não achei a aba "${tab}". Abas desta planilha: ${page.tabs.map((t) => t.name).join(", ")}.`);
+    else
+      throw badRequest(
+        'Não consegui achar a aba pelo nome. Se for a primeira aba, deixe o campo "Aba" vazio. Para outra aba: abra a planilha no computador, clique na aba e copie o link do navegador (ele termina com #gid=...).',
+      );
   }
   const { data, error } = await p.supabase.rpc("platform_sheet_source_add", {
     p_name: input.name,
@@ -176,21 +180,21 @@ async function readCapped(res: Response, max: number): Promise<string> {
 }
 
 /** Baixa a aba como CSV (só docs.google.com, com tempo e tamanho limitados) e explica o motivo exato se falhar. */
-async function fetchSheetCsv(sheetId: string, gid: string, retry = true): Promise<string> {
+async function fetchSheetCsv(sheetId: string, gid: string | null): Promise<string> {
   const res = await fetch(sheetCsvUrl(sheetId, gid), { redirect: "follow", signal: AbortSignal.timeout(12_000), cache: "no-store" });
   const type = res.headers.get("content-type") ?? "";
   if (/accounts\.google\.com/.test(res.url) || res.status === 401 || res.status === 403) throw new Error(SHARE_MSG);
   if (res.status === 400) {
-    // aba "0" não existe (link sem aba): tenta a primeira aba de verdade
-    if (retry && gid === "0") {
-      const first = (await fetchSheetTabs(sheetId))?.[0];
-      if (first && first.gid !== "0") return fetchSheetCsv(sheetId, first.gid, false);
-    }
+    // aba "0" não existe (link sem aba, planilha copiada): usa a primeira aba
+    if (gid === "0") return fetchSheetCsv(sheetId, null);
     throw new Error(TAB_MSG);
   }
   if (res.status === 404)
     throw new Error("Não encontrei a planilha. Confira o link. Se for um arquivo do Excel (.xlsx), salve como Planilhas Google (Arquivo → Salvar como Planilhas Google) e conecte o link novo.");
-  if (type.includes("text/html")) throw new Error(`${SHARE_MSG} Se ela já estiver assim, pode ser um arquivo do Excel (.xlsx): salve como Planilhas Google (Arquivo → Salvar como Planilhas Google).`);
+  if (type.includes("text/html")) {
+    if (gid === "0") return fetchSheetCsv(sheetId, null);
+    throw new Error(`${SHARE_MSG} Se ela já estiver assim, pode ser um arquivo do Excel (.xlsx): salve como Planilhas Google (Arquivo → Salvar como Planilhas Google).`);
+  }
   if (!res.ok) throw new Error(`O Google respondeu com erro ${res.status}. Tente de novo em alguns minutos.`);
   return readCapped(res, MAX_CSV_BYTES);
 }
