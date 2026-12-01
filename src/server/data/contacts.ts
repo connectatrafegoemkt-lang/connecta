@@ -182,6 +182,17 @@ function phoneVariants(phone: string): string[] {
   return [...out];
 }
 
+/** Contato do tenant da sessão com esse telefone (com ou sem o 9º dígito), ou null. */
+export async function findContactByPhone(ctx: TenantContext, phone: string): Promise<string | null> {
+  const { data, error } = await ctx.db
+    .select("contacts", "id")
+    .in("phone", phoneVariants(phone))
+    .order("created_at")
+    .limit(1);
+  if (error) throw fromDbError(error);
+  return (data as unknown as { id: string }[] | null)?.[0]?.id ?? null;
+}
+
 /**
  * Acha o contato pelo telefone NO TENANT DA SESSÃO ou cria um novo.
  * Usado pela prospecção da CONNECTA para conversar pelo WhatsApp da própria
@@ -191,14 +202,8 @@ export async function findOrCreateContactByPhone(
   ctx: TenantContext,
   input: { name: string; phone: string; company?: string | null; source?: string | null },
 ): Promise<string> {
-  const { data, error } = await ctx.db
-    .select("contacts", "id")
-    .in("phone", phoneVariants(input.phone))
-    .order("created_at")
-    .limit(1);
-  if (error) throw fromDbError(error);
-  const found = (data as unknown as { id: string }[] | null)?.[0];
-  if (found) return found.id;
+  const found = await findContactByPhone(ctx, input.phone);
+  if (found) return found;
   const c = await createContact(ctx, {
     name: input.name.slice(0, 200),
     phone: input.phone,

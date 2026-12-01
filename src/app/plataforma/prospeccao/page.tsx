@@ -13,6 +13,7 @@ import { isOpen, PROSPECT_STATUS, STATUS_LABEL } from "@/shared/prospects";
 import { addSheetAction, createProspectAction, deleteSheetAction, importProspectsAction, syncSheetAction } from "./actions";
 import { ContactButtons, FollowupPicker, StatusBadge } from "./bits";
 import { WhatsappDialog } from "./whatsapp-dialog";
+import { CloseLeadButton } from "./close-lead";
 import { ScheduledList } from "@/components/scheduled-list";
 import { cancelScheduledAction } from "@/app/(app)/actions";
 import { ownWhatsappInfo } from "./whatsapp-info";
@@ -218,7 +219,8 @@ export default async function ProspeccaoPage({ searchParams }: PageProps<"/plata
                     <CalendarClock className="h-3.5 w-3.5" /> {late ? "Atrasado · " : ""}{dateTime(x.next_followup_at)}
                   </span>
                   <WhatsappDialog id={x.id} name={x.name} phone={x.phone} status={x.status} quickReplies={wa.quickReplies} connected={wa.connected} />
-                          <ContactButtons phone={x.phone} name={x.name} />
+                  <ContactButtons phone={x.phone} name={x.name} />
+                  <CloseLeadButton id={x.id} name={x.name} compact />
                 </li>
               );
             })}
@@ -338,6 +340,7 @@ export default async function ProspeccaoPage({ searchParams }: PageProps<"/plata
                               <AtSign className="h-4 w-4" />
                             </a>
                           )}
+                          {isOpen(x.status) && <CloseLeadButton id={x.id} name={x.name} compact />}
                           <Link href={href(etapa, x.id)} scroll={false} className="icon-btn h-8 w-8" aria-label={`Abrir ${x.name}`}><ChevronRight className="h-4 w-4" /></Link>
                         </span>
                       </td>

@@ -35,6 +35,10 @@ export const ACTIVITY_LABEL: Record<ActivityType | "status", string> = {
 
 export const isOpen = (s: string) => s !== "ganho" && s !== "perdido";
 
+/** Motivos para encerrar o atendimento (viram etiqueta no contato do WhatsApp). */
+export const CLOSE_REASONS = ["Sem interesse", "Já tem agência", "Sem orçamento", "Não responde", "Número errado", "Outro"] as const;
+export type CloseReason = (typeof CLOSE_REASONS)[number];
+
 export interface ImportRow {
   name: string;
   phone?: string;
