@@ -257,6 +257,48 @@ export async function sendProspectAudioAction(_: ActionState, fd: FormData): Pro
 }
 
 /**
+ * Janela "Agendar envio" da lead: texto, áudio, imagem ou documento, por
+ * um número escolhido, em data/hora exata (o rodízio só sugere esses
+ * valores na tela). Também move a etapa e registra no histórico.
+ */
+export async function scheduleProspectAction(fd: FormData): Promise<ActionState & { scheduled_at?: string }> {
+  try {
+    const id = parseOrThrow(idSchema, fd.get("id"));
+    const at = String(fd.get("scheduled_at") ?? "");
+    const when = Date.parse(at);
+    if (!Number.isFinite(when)) return { ok: false, error: "Escolha a data e o horário." };
+    const scheduled = new Date(when).toISOString();
+    const sessionRaw = String(fd.get("session_id") ?? "");
+    const sessionId = sessionRaw ? parseOrThrow(idSchema, sessionRaw) : null;
+    const body = String(fd.get("body") ?? "").trim();
+    const file = fd.get("file");
+    const hasFile = file instanceof File && file.size > 0;
+    if (!hasFile && !body) return { ok: false, error: "Escreva a mensagem." };
+    if (body.length > 4096) return { ok: false, error: "Mensagem longa demais (máximo 4096 caracteres)." };
+    const { p, ctx, x, contactId } = await ownContactFor(id);
+    const voice = fd.get("voice") === "1";
+    if (hasFile) await queueMediaMessage(ctx, { contactId, file: file as File, caption: voice ? "" : body, scheduledAt: scheduled, asVoice: voice, sessionId });
+    else await queueTextMessage(ctx, contactId, body, scheduled, sessionId);
+    const etapa = etapaFrom(fd);
+    const what = hasFile ? (voice ? "Áudio" : (file as File).type.startsWith("image/") ? "Imagem" : "Documento") : "Mensagem";
+    await logProspectContact(p, id, {
+      type: "nota",
+      body: `${what} de WhatsApp agendada para ${brTime(scheduled)}${body && !voice ? `:\n${body}` : "."}`,
+      next_followup_at: x.next_followup_at,
+      status: etapa && etapa !== x.status ? etapa : undefined,
+    });
+    revalidatePath("/plataforma/prospeccao");
+    revalidatePath(`/plataforma/prospeccao/${id}`);
+    revalidatePath("/whatsapp");
+    revalidatePath("/whatsapp/agendadas");
+    const moved = etapa && etapa !== x.status ? ` Lead movida para "${STATUS_LABEL[etapa]}".` : "";
+    return { ok: true, message: `${what} agendada para ${brTime(scheduled)}.${moved}`, scheduled_at: scheduled };
+  } catch (e) {
+    return toActionError(e);
+  }
+}
+
+/**
  * Encerrar atendimento: a lead vai para "Perdido" (sai dos follow-ups e não
  * volta), o follow-up é apagado, as mensagens agendadas são canceladas e o
  * contato no WhatsApp recebe a etiqueta do motivo (ex.: "Sem interesse").

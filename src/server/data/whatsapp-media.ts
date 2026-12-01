@@ -2,8 +2,8 @@ import "server-only";
 import type { TenantContext } from "../context";
 import { badRequest, fromDbError, notFound } from "../errors";
 import { extFromMime, safeName } from "@/shared/media-names";
-import { pickSendingNumber } from "./whatsapp";
-import { INTERVAL_MAX, INTERVAL_MIN, parseInterval, sequenceSlot } from "@/shared/schedule";
+import { listWhatsappNumbers, pickSendingNumber } from "./whatsapp";
+import { INTERVAL_MAX, INTERVAL_MIN, parseInterval, rotationPlan, sequenceSlot } from "@/shared/schedule";
 import { displayName } from "@/shared/contact-name";
 
 export type MediaKind = "audio" | "image" | "video" | "document";
@@ -197,6 +197,40 @@ export async function listScheduledMessages(ctx: TenantContext, limit = 200): Pr
   return (data as unknown as (Omit<ScheduledMessage, "contact_name" | "contact_phone"> & { contacts: { name: string; phone: string | null } | null })[]).map(
     ({ contacts, ...r }) => ({ ...r, contact_name: contacts?.name ?? "Contato", contact_phone: contacts?.phone ?? null }),
   );
+}
+
+/**
+ * Dados da janela "Agendar envio": números de WhatsApp, respostas rápidas e
+ * a sugestão do rodízio (próximo número e horário, por número, das 08:00 às
+ * 18:30). Tudo do tenant da sessão.
+ */
+export async function getScheduleInfo(ctx: TenantContext, minutes: number) {
+  const [numbers, quickReplies, pending] = await Promise.all([
+    listWhatsappNumbers(ctx),
+    listQuickReplies(ctx).catch(() => []),
+    ctx.db
+      .select("whatsapp_outbox", "session_id, scheduled_at")
+      .eq("status", "pendente")
+      .not("scheduled_at", "is", null)
+      .order("scheduled_at", { ascending: false })
+      .limit(5000),
+  ]);
+  if (pending.error) throw fromDbError(pending.error);
+  const primary = numbers.find((n) => n.is_primary) ?? numbers[0];
+  const lastBySession: Record<string, string> = {};
+  for (const r of (pending.data as unknown as { session_id: string | null; scheduled_at: string }[]) ?? []) {
+    const sid = r.session_id ?? primary?.id;
+    if (sid && !lastBySession[sid]) lastBySession[sid] = r.scheduled_at; // já vem do mais tarde ao mais cedo
+  }
+  // rodízio entre os números conectados (se nenhum estiver, entre todos)
+  const connected = numbers.filter((n) => n.status === "conectado");
+  const pool = (connected.length ? connected : numbers).map((n) => ({ id: n.id, label: n.label, phone: n.phone }));
+  const plan = rotationPlan(pool, lastBySession, minutes);
+  return {
+    numbers: numbers.map((n) => ({ id: n.id, label: n.label, phone: n.phone, status: n.status, is_primary: n.is_primary })),
+    quickReplies: quickReplies.map((q) => ({ id: q.id, shortcut: q.shortcut, title: q.title, body: q.body })),
+    plan,
+  };
 }
 
 export type ScheduledFilter = "pendentes" | "enviadas" | "erro";
