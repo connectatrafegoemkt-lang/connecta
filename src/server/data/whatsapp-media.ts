@@ -5,6 +5,7 @@ import { extFromMime, safeName } from "@/shared/media-names";
 import { listWhatsappNumbers, pickSendingNumber } from "./whatsapp";
 import { INTERVAL_MAX, INTERVAL_MIN, parseInterval, rotationPlan, sequenceSlot } from "@/shared/schedule";
 import { displayName } from "@/shared/contact-name";
+import { fillForContact } from "./placeholders";
 
 export type MediaKind = "audio" | "image" | "video" | "document";
 export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
@@ -61,6 +62,7 @@ export async function queueMediaMessage(
   const mime = input.file.type || "application/octet-stream";
   const kind = classifyUpload(mime, input.asVoice);
   await ensureContactWithPhone(ctx, input.contactId);
+  const caption = await fillForContact(ctx, input.contactId, input.caption);
   const session_id = await ensureCanSend(ctx, input.contactId, input.scheduledAt, input.sessionId);
 
   const original = input.file.name && input.file.name !== "blob" ? input.file.name : `audio.${extFromMime(mime)}`;
@@ -71,7 +73,7 @@ export async function queueMediaMessage(
   const { data, error } = await ctx.db
     .insert("whatsapp_outbox", {
       contact_id: input.contactId,
-      body: input.caption,
+      body: caption,
       media_kind: kind,
       media_path: path,
       media_mime: mime,
@@ -98,8 +100,9 @@ export async function queueTextMessage(
 ) {
   await ensureContactWithPhone(ctx, contactId);
   const session_id = await ensureCanSend(ctx, contactId, scheduledAt, sessionId);
+  const text = await fillForContact(ctx, contactId, body);
   const { data, error } = await ctx.db
-    .insert("whatsapp_outbox", { contact_id: contactId, body, scheduled_at: scheduledAt, session_id })
+    .insert("whatsapp_outbox", { contact_id: contactId, body: text, scheduled_at: scheduledAt, session_id })
     .select("id, status, scheduled_at")
     .single();
   if (error) throw fromDbError(error);

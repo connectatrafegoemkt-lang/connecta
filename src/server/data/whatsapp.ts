@@ -3,6 +3,7 @@ import { can, requirePerm, type TenantContext } from "../context";
 import { badRequest, fromDbError, notFound } from "../errors";
 import { signedUrlsFor } from "./whatsapp-media";
 import { displayName } from "@/shared/contact-name";
+import { fillForContact } from "./placeholders";
 
 export interface WhatsappSession {
   status: "desconectado" | "aguardando_qr" | "conectando" | "conectado" | "erro";
@@ -152,8 +153,9 @@ export async function queueWhatsappMessage(ctx: TenantContext, contactId: string
   if (!contact.data) throw notFound("Contato não encontrado");
   if (!(contact.data as unknown as { phone: string | null }).phone) throw badRequest("Contato sem telefone");
   const session_id = await pickSendingNumber(ctx, contactId, sessionId, true);
+  const text = await fillForContact(ctx, contactId, body);
   const { data, error } = await ctx.db
-    .insert("whatsapp_outbox", { contact_id: contactId, body, session_id })
+    .insert("whatsapp_outbox", { contact_id: contactId, body: text, session_id })
     .select("id, status, created_at")
     .single();
   if (error) throw fromDbError(error);

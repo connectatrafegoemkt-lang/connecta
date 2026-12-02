@@ -22,7 +22,7 @@ import {
 import { whatsappSendAction } from "@/app/(app)/actions";
 import { scheduleProspectAction } from "@/app/plataforma/prospeccao/actions";
 import { brDateTime, INTERVAL_PRESETS, phoneTail, WINDOW_LABEL, type RotationSlot } from "@/shared/schedule";
-import { fillQuickReply } from "@/shared/quick-reply";
+import { hasPlaceholders } from "@/shared/quick-reply";
 import { PROSPECT_STATUS, STATUS_LABEL, type ProspectStatus } from "@/shared/prospects";
 import { phoneFmt } from "./format";
 import { useRememberedInterval } from "./use-remembered-interval";
@@ -321,7 +321,7 @@ export function ScheduleDialog({
                 defaultValue=""
                 onChange={(e) => {
                   const q = info?.quickReplies.find((x) => x.id === e.target.value);
-                  if (q) setText(fillQuickReply(q.body, name));
+                  if (q) setText(q.body);
                   e.target.value = "";
                 }}
               >
@@ -400,8 +400,11 @@ export function ScheduleDialog({
               )}
               <label className="block">
                 <span className={label}>{kind === "texto" ? "Mensagem" : "Legenda (opcional)"}</span>
-                <textarea value={text} onChange={(e) => setText(e.target.value)} rows={kind === "texto" ? 4 : 2} maxLength={4096} className="input" placeholder={kind === "texto" ? `Olá, ${name.split(/\s+/)[0]}!…` : ""} />
+                <textarea value={text} onChange={(e) => setText(e.target.value)} rows={kind === "texto" ? 4 : 2} maxLength={4096} className="input" placeholder={kind === "texto" ? "Olá, {{nome}}! …" : ""} />
               </label>
+              {hasPlaceholders(text) && (
+                <p className="text-xs text-muted">Marcadores como <span className="font-mono">{"{{nome}}"}</span> e <span className="font-mono">{"{{empresa}}"}</span> são trocados pelo nome da lead e pela razão social na hora do envio.</p>
+              )}
             </>
           )}
 

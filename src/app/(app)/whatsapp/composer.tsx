@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { AlarmClock, ListOrdered, Loader2, Mic, Paperclip, Send, Square, Trash2, TriangleAlert, Zap } from "lucide-react";
 import { brDateTime } from "@/shared/schedule";
 import { ScheduleDialog } from "@/components/schedule-dialog";
-import { fillQuickReply } from "@/shared/quick-reply";
+import { hasPlaceholders } from "@/shared/quick-reply";
 import { whatsappSendAction } from "../actions";
 
 export interface QuickReplyItem {
@@ -179,7 +179,7 @@ export function Composer({
         <ul className="absolute bottom-full left-0 right-0 mb-2 max-h-64 overflow-y-auto rounded-xl border border-line bg-surface p-1 shadow-lg" role="listbox">
           {matches.map((q) => (
             <li key={q.id}>
-              <button type="button" onClick={() => { setText(fillQuickReply(q.body, contactName)); inputRef.current?.focus(); }}
+              <button type="button" onClick={() => { setText(q.body); inputRef.current?.focus(); }}
                 className="flex w-full items-start gap-2 rounded-lg px-3 py-2 text-left hover:bg-surface-2">
                 <Zap className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />
                 <span className="min-w-0">
@@ -248,7 +248,7 @@ export function Composer({
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
-                if (matches.length === 1) setText(fillQuickReply(matches[0].body, contactName));
+                if (matches.length === 1) setText(matches[0].body);
                 else submit();
               }
             }}
@@ -267,6 +267,9 @@ export function Composer({
             </button>
           )}
         </div>
+      )}
+      {hasPlaceholders(text) && (
+        <p className="mt-1.5 text-xs text-muted">Marcadores como <span className="font-mono">{"{{nome}}"}</span> e <span className="font-mono">{"{{empresa}}"}</span> são trocados pelos dados do contato na hora do envio.</p>
       )}
       {error && <p className="mt-2 flex items-center gap-1.5 text-sm text-danger"><TriangleAlert className="h-4 w-4" /> {error}</p>}
       {notice && <p className="mt-2 text-sm text-success">{notice}</p>}
