@@ -22,6 +22,7 @@ import {
 } from "@/server/prospects";
 import { localToIso, parseOrThrow, pick, reaisToCents, toActionError, type ActionState } from "@/server/forms";
 import { idSchema, prospectLogSchema, prospectSchema } from "@/server/validation";
+import { fillPlaceholders } from "@/shared/quick-reply";
 import { CLOSE_REASONS, parseProspectList, PROSPECT_STATUS, STATUS_LABEL, type CloseReason, type ProspectStatus } from "@/shared/prospects";
 
 const FIELDS = ["name", "company", "phone", "email", "city", "niche", "area", "instagram", "source", "status", "notes"];
@@ -199,13 +200,14 @@ const brTime = (iso: string) =>
 export async function sendProspectWhatsappAction(_: ActionState, fd: FormData): Promise<ActionState> {
   try {
     const id = parseOrThrow(idSchema, fd.get("id"));
-    const body = String(fd.get("body") ?? "").trim();
-    if (!body) return { ok: false, error: "Escreva a mensagem." };
-    if (body.length > 4096) return { ok: false, error: "Mensagem longa demais (máximo 4096 caracteres)." };
+    const rawBody = String(fd.get("body") ?? "").trim();
+    if (!rawBody) return { ok: false, error: "Escreva a mensagem." };
+    if (rawBody.length > 4096) return { ok: false, error: "Mensagem longa demais (máximo 4096 caracteres)." };
     const modo = fd.get("modo");
     const picked = modo === "agendar" ? localToIso(fd.get("scheduled_at")) : null;
     if (modo === "agendar" && !picked) return { ok: false, error: "Escolha a data e a hora do agendamento." };
     const { p, ctx, x, contactId } = await ownContactFor(id);
+    const body = fillPlaceholders(rawBody, { name: x.name, company: x.company });
     const scheduled = await resolveSchedule(ctx, { scheduledAt: picked, interval: modo === "sequencia" ? fd.get("intervalo") : null });
     if (scheduled) await queueTextMessage(ctx, contactId, body, scheduled);
     else await queueWhatsappMessage(ctx, contactId, body);
@@ -270,13 +272,14 @@ export async function scheduleProspectAction(fd: FormData): Promise<ActionState 
     const scheduled = new Date(when).toISOString();
     const sessionRaw = String(fd.get("session_id") ?? "");
     const sessionId = sessionRaw ? parseOrThrow(idSchema, sessionRaw) : null;
-    const body = String(fd.get("body") ?? "").trim();
+    let body = String(fd.get("body") ?? "").trim();
     const file = fd.get("file");
     const hasFile = file instanceof File && file.size > 0;
     if (!hasFile && !body) return { ok: false, error: "Escreva a mensagem." };
     if (body.length > 4096) return { ok: false, error: "Mensagem longa demais (máximo 4096 caracteres)." };
     const { p, ctx, x, contactId } = await ownContactFor(id);
     const voice = fd.get("voice") === "1";
+    body = fillPlaceholders(body, { name: x.name, company: x.company });
     if (hasFile) await queueMediaMessage(ctx, { contactId, file: file as File, caption: voice ? "" : body, scheduledAt: scheduled, asVoice: voice, sessionId });
     else await queueTextMessage(ctx, contactId, body, scheduled, sessionId);
     const etapa = etapaFrom(fd);

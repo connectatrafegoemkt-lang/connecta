@@ -2,7 +2,7 @@
 
 import { useActionState, useEffect, useRef, useState, useTransition } from "react";
 import { CalendarClock, CircleCheck, ExternalLink, ListOrdered, Loader2, MessageCircle, Mic, Send, Square, Trash2, TriangleAlert, X, Zap } from "lucide-react";
-import { fillQuickReply } from "@/shared/quick-reply";
+import { hasPlaceholders } from "@/shared/quick-reply";
 import { PROSPECT_STATUS, STATUS_LABEL, type ProspectStatus } from "@/shared/prospects";
 import { openProspectChatAction, sendProspectAudioAction, sendProspectWhatsappAction } from "./actions";
 import { ScheduleDialog } from "@/components/schedule-dialog";
@@ -134,8 +134,7 @@ export function WhatsappDialog({
   }, [open]);
 
   if (!phone) return null;
-  const first = name.split(/\s+/)[0] ?? "";
-  const fill = (body: string) => setText(fillQuickReply(body, name));
+  const fill = (body: string) => setText(body);
 
   return (
     <>
@@ -228,7 +227,7 @@ export function WhatsappDialog({
                     rows={5}
                     value={text}
                     onChange={(e) => setText(e.target.value)}
-                    placeholder={`Olá, ${first}! Tudo bem? Aqui é da CONNECTA…`}
+                    placeholder="Olá, {{nome}}! Tudo bem? Aqui é da CONNECTA…"
                     className="input pr-12"
                     aria-label="Mensagem"
                     autoFocus
@@ -263,6 +262,9 @@ export function WhatsappDialog({
                   {PROSPECT_STATUS.filter((s2) => s2 !== status).map((s2) => <option key={s2} value={s2}>{STATUS_LABEL[s2]}</option>)}
                 </select>
               </label>
+              {hasPlaceholders(text) && (
+                <p className="text-xs text-muted">Marcadores como <span className="font-mono">{"{{nome}}"}</span> e <span className="font-mono">{"{{empresa}}"}</span> são trocados pelo nome da lead e pela razão social na hora do envio.</p>
+              )}
               {state.error && <p className="flex items-center gap-1.5 text-sm text-danger"><TriangleAlert className="h-4 w-4" /> {state.error}</p>}
               {state.ok && state.message && <p className="flex items-center gap-1.5 text-sm text-success"><CircleCheck className="h-4 w-4" /> {state.message}</p>}
               {audioState.error && <p className="flex items-center gap-1.5 text-sm text-danger"><TriangleAlert className="h-4 w-4" /> {audioState.error}</p>}

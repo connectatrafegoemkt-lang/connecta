@@ -31,7 +31,7 @@ function Fields({ item }: { item?: Item }) {
       </div>
       <label className="block">
         <span className="mb-1 block text-xs font-medium text-muted">Mensagem</span>
-        <textarea name="body" required rows={4} maxLength={4096} value={body} onChange={(e) => setBody(e.target.value)} placeholder="Olá, {nome}! Aqui é da …" className="input" />
+        <textarea name="body" required rows={4} maxLength={4096} value={body} onChange={(e) => setBody(e.target.value)} placeholder="Olá, {{nome}}! Aqui é da …" className="input" />
       </label>
       <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted">
         <span>Inserir:</span>
@@ -43,7 +43,7 @@ function Fields({ item }: { item?: Item }) {
       </div>
       {body.includes("{") && (
         <p className="rounded-lg bg-surface-2 p-2 text-xs text-muted">
-          <span className="font-medium text-fg">Prévia:</span> {fillQuickReply(body, "Mariana Alves")}
+          <span className="font-medium text-fg">Prévia:</span> {fillQuickReply(body, { name: "Dra. Mariana Alves", company: "ALVES & ROCHA ADVOGADOS" })}
         </p>
       )}
     </>
