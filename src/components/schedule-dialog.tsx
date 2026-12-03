@@ -57,7 +57,7 @@ const toBrt = (iso: string) => {
 const fromBrt = (date: string, time: string) => (date && time ? new Date(`${date}T${time}:00-03:00`).toISOString() : "");
 const weekday = (date: string) => {
   if (!date) return "";
-  const w = new Date(`${date}T12:00:00-03:00`).toLocaleDateString("pt-BR", { weekday: "long", timeZone: "America/Sao_Paulo" });
+  const w = new Date(`${date}T12:00:00-03:00`).toLocaleDateString("pt-BR", { weekday: "short", timeZone: "America/Sao_Paulo" });
   return w.charAt(0).toUpperCase() + w.slice(1);
 };
 const addDays = (date: string, n: number) => new Date(Date.parse(`${date}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
@@ -305,21 +305,21 @@ export function ScheduleDialog({
     <div className="fixed inset-0 z-[60] flex items-end justify-center sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-label={`${now ? "Enviar" : "Agendar"} mensagem para ${name}`}>
       <button type="button" className="absolute inset-0 bg-black/40 backdrop-blur-[1px]" aria-label="Fechar" onClick={onClose} />
       <div className="relative flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl border border-line bg-surface shadow-2xl sm:rounded-2xl">
-        <header className="flex items-center gap-2.5 border-b border-line px-4 py-2.5">
+        <header className="flex flex-wrap items-center gap-x-2.5 gap-y-2 border-b border-line px-4 py-2.5">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-500/10 text-accent">
             {now ? <Send className="h-4 w-4" /> : <AlarmClock className="h-4 w-4" />}
           </span>
           <h2 className="min-w-0 flex-1 truncate font-semibold">
             {now ? "Enviar mensagem" : "Agendar envio"} <span className="font-normal text-muted">· {name}</span>
           </h2>
-          <div className="flex shrink-0 rounded-lg bg-surface-2 p-0.5 text-xs" role="group" aria-label="Quando enviar">
+          <div className="order-last flex w-full shrink-0 rounded-lg bg-surface-2 p-0.5 text-sm sm:order-none sm:w-auto sm:text-xs" role="group" aria-label="Quando enviar">
             {(["agendar", "agora"] as const).map((w) => (
               <button
                 key={w}
                 type="button"
                 aria-pressed={when === w}
                 onClick={() => setWhen(w)}
-                className={`rounded-md px-2.5 py-1 ${when === w ? "bg-surface font-medium text-accent-strong shadow-sm" : "text-muted hover:text-fg"}`}
+                className={`flex-1 rounded-md px-2.5 py-1.5 sm:flex-none sm:py-1 ${when === w ? "bg-surface font-medium text-accent-strong shadow-sm" : "text-muted hover:text-fg"}`}
               >
                 {w === "agendar" ? "Agendar" : "Enviar agora"}
               </button>
@@ -348,7 +348,7 @@ export function ScheduleDialog({
           <div className="grid gap-2 sm:grid-cols-2">
             <label className="block min-w-0">
               <span className={label}>Enviar pelo número</span>
-              <select value={sessionId} onChange={(e) => chooseNumber(e.target.value)} className="input py-1.5 text-sm" disabled={!info}>
+              <select value={sessionId} onChange={(e) => chooseNumber(e.target.value)} className="input py-1.5 text-base sm:text-sm" disabled={!info}>
                 {!info && <option>Carregando…</option>}
                 {info?.numbers.map((n) => (
                   <option key={n.id} value={n.id}>
@@ -361,7 +361,7 @@ export function ScheduleDialog({
               <label className="block min-w-0">
                 <span className={`${label} flex items-center gap-1`}><Zap className="h-3 w-3 text-accent" /> Resposta rápida</span>
                 <select
-                  className="input py-1.5 text-sm"
+                  className="input py-1.5 text-base sm:text-sm"
                   defaultValue=""
                   onChange={(e) => {
                     const q = info?.quickReplies.find((x) => x.id === e.target.value);
@@ -432,7 +432,7 @@ export function ScheduleDialog({
                 onChange={(e) => setText(e.target.value)}
                 rows={kind === "texto" ? 3 : 2}
                 maxLength={4096}
-                className="input text-sm"
+                className="input text-base sm:text-sm"
                 aria-label={kind === "texto" ? "Mensagem" : "Legenda"}
                 placeholder={kind === "texto" ? "Mensagem… use {{nome}} ou {{empresa}}" : "Legenda (opcional)"}
               />
@@ -448,15 +448,15 @@ export function ScheduleDialog({
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-[1fr_1fr_auto]">
                 <label className="block min-w-0">
                   <span className={label}>Data · {weekday(date)}</span>
-                  <input type="date" value={date} min={today} onChange={(e) => setDate(e.target.value)} className="input py-1.5 text-sm" />
+                  <input type="date" value={date} min={today} onChange={(e) => setDate(e.target.value)} className="input py-1.5 text-base sm:text-sm" />
                 </label>
                 <label className="block min-w-0">
                   <span className={label}>Horário</span>
-                  <input type="time" value={time} onChange={(e) => setTime(e.target.value)} className="input py-1.5 text-sm" />
+                  <input type="time" value={time} onChange={(e) => setTime(e.target.value)} className="input py-1.5 text-base sm:text-sm" />
                 </label>
                 <label className="col-span-2 flex items-center gap-2 sm:col-span-1 sm:block">
                   <span className={`${label} flex items-center gap-1`}><Timer className="h-3 w-3" /> Intervalo</span>
-                  <select value={interval} onChange={(e) => setIntervalMin(e.target.value)} className="input py-1.5 text-sm" aria-label="Intervalo entre as mensagens de cada número">
+                  <select value={interval} onChange={(e) => setIntervalMin(e.target.value)} className="input py-1.5 text-base sm:text-sm" aria-label="Intervalo entre as mensagens de cada número">
                     {INTERVAL_PRESETS.map((n) => <option key={n} value={n}>{n} min</option>)}
                     <option value="45">45 min</option>
                     <option value="60">1 hora</option>
@@ -491,7 +491,7 @@ export function ScheduleDialog({
           {target.kind === "prospect" && (
             <label className="flex flex-wrap items-center gap-2 text-sm">
               <span className="text-muted">Mover lead para</span>
-              <select value={etapa} onChange={(e) => setEtapa(e.target.value)} className="input w-auto py-1 text-sm">
+              <select value={etapa} onChange={(e) => setEtapa(e.target.value)} className="input w-auto py-1 text-base sm:text-sm">
                 <option value="">Manter{target.status ? `: ${STATUS_LABEL[target.status as ProspectStatus] ?? target.status}` : ""}</option>
                 {PROSPECT_STATUS.filter((s2) => s2 !== target.status).map((s2) => <option key={s2} value={s2}>{STATUS_LABEL[s2]}</option>)}
               </select>
@@ -502,7 +502,7 @@ export function ScheduleDialog({
           {done && <p className="flex items-center gap-1.5 text-sm text-success"><CircleCheck className="h-4 w-4 shrink-0" /> {done}</p>}
         </div>
 
-        <footer className="flex items-center gap-2 border-t border-line px-4 py-2.5">
+        <footer className="flex items-center gap-2 border-t border-line px-4 pb-[max(0.625rem,env(safe-area-inset-bottom))] pt-2.5">
           <button type="button" className="btn-secondary btn-sm" onClick={onClose}>Cancelar</button>
           {target.kind === "prospect" && (
             <button type="button" className="btn-ghost btn-sm" onClick={openChat} disabled={opening} title="Abrir a conversa completa na tela de WhatsApp">
