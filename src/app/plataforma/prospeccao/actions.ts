@@ -266,10 +266,13 @@ export async function sendProspectAudioAction(_: ActionState, fd: FormData): Pro
 export async function scheduleProspectAction(fd: FormData): Promise<ActionState & { scheduled_at?: string }> {
   try {
     const id = parseOrThrow(idSchema, fd.get("id"));
-    const at = String(fd.get("scheduled_at") ?? "");
-    const when = Date.parse(at);
-    if (!Number.isFinite(when)) return { ok: false, error: "Escolha a data e o horário." };
-    const scheduled = new Date(when).toISOString();
+    const now = fd.get("agora") === "1"; // "Enviar agora" na mesma janela
+    let scheduled: string | null = null;
+    if (!now) {
+      const when = Date.parse(String(fd.get("scheduled_at") ?? ""));
+      if (!Number.isFinite(when)) return { ok: false, error: "Escolha a data e o horário." };
+      scheduled = new Date(when).toISOString();
+    }
     const sessionRaw = String(fd.get("session_id") ?? "");
     const sessionId = sessionRaw ? parseOrThrow(idSchema, sessionRaw) : null;
     let body = String(fd.get("body") ?? "").trim();
@@ -281,12 +284,15 @@ export async function scheduleProspectAction(fd: FormData): Promise<ActionState 
     const voice = fd.get("voice") === "1";
     body = fillPlaceholders(body, { name: x.name, company: x.company });
     if (hasFile) await queueMediaMessage(ctx, { contactId, file: file as File, caption: voice ? "" : body, scheduledAt: scheduled, asVoice: voice, sessionId });
-    else await queueTextMessage(ctx, contactId, body, scheduled, sessionId);
+    else if (scheduled) await queueTextMessage(ctx, contactId, body, scheduled, sessionId);
+    else await queueWhatsappMessage(ctx, contactId, body, sessionId);
     const etapa = etapaFrom(fd);
     const what = hasFile ? (voice ? "Áudio" : (file as File).type.startsWith("image/") ? "Imagem" : "Documento") : "Mensagem";
     await logProspectContact(p, id, {
-      type: "nota",
-      body: `${what} de WhatsApp agendada para ${brTime(scheduled)}${body && !voice ? `:\n${body}` : "."}`,
+      type: scheduled ? "nota" : "whatsapp",
+      body: scheduled
+        ? `${what} de WhatsApp agendada para ${brTime(scheduled)}${body && !voice ? `:\n${body}` : "."}`
+        : body && !voice ? (hasFile ? `[${what.toLowerCase()}] ${body}` : body) : `[${what.toLowerCase()} enviado pelo WhatsApp]`,
       next_followup_at: x.next_followup_at,
       status: etapa && etapa !== x.status ? etapa : undefined,
     });
@@ -295,7 +301,11 @@ export async function scheduleProspectAction(fd: FormData): Promise<ActionState 
     revalidatePath("/whatsapp");
     revalidatePath("/whatsapp/agendadas");
     const moved = etapa && etapa !== x.status ? ` Lead movida para "${STATUS_LABEL[etapa]}".` : "";
-    return { ok: true, message: `${what} agendada para ${brTime(scheduled)}.${moved}`, scheduled_at: scheduled };
+    return {
+      ok: true,
+      message: scheduled ? `${what} agendada para ${brTime(scheduled)}.${moved}` : `${what} enviada para a fila do WhatsApp.${moved}`,
+      ...(scheduled ? { scheduled_at: scheduled } : {}),
+    };
   } catch (e) {
     return toActionError(e);
   }
