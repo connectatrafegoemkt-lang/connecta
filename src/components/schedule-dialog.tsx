@@ -5,12 +5,14 @@ import { useRouter } from "next/navigation";
 import {
   AlarmClock,
   CircleCheck,
+  ExternalLink,
   FileText,
   Image as ImageIcon,
   ListOrdered,
   Loader2,
   Mic,
   Paperclip,
+  Send,
   Square,
   Timer,
   Trash2,
@@ -20,7 +22,7 @@ import {
   Zap,
 } from "lucide-react";
 import { whatsappSendAction } from "@/app/(app)/actions";
-import { scheduleProspectAction } from "@/app/plataforma/prospeccao/actions";
+import { openProspectChatAction, scheduleProspectAction } from "@/app/plataforma/prospeccao/actions";
 import { brDateTime, INTERVAL_PRESETS, phoneTail, WINDOW_LABEL, type RotationSlot } from "@/shared/schedule";
 import { hasPlaceholders } from "@/shared/quick-reply";
 import { PROSPECT_STATUS, STATUS_LABEL, type ProspectStatus } from "@/shared/prospects";
@@ -92,11 +94,14 @@ export function ScheduleDialog({
   name,
   rodizio: rodizioInitial,
   initialText = "",
+  initialWhen = "agendar",
   onClose,
   onDone,
 }: {
   target: ScheduleTarget;
   name: string;
+  /** Abrir em "Agendar" (padrão) ou "Enviar agora". */
+  initialWhen?: "agendar" | "agora";
   /** Abrir com o rodízio ligado (padrão: o último usado). */
   rodizio?: boolean;
   initialText?: string;
@@ -105,6 +110,8 @@ export function ScheduleDialog({
 }) {
   const router = useRouter();
   const [kind, setKind] = useState<Kind>("texto");
+  const [when, setWhen] = useState<"agendar" | "agora">(initialWhen);
+  const now = when === "agora";
   const [text, setText] = useState(initialText);
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
@@ -204,6 +211,17 @@ export function ScheduleDialog({
     [preview],
   );
 
+  const [opening, startOpening] = useTransition();
+  function openChat() {
+    if (target.kind !== "prospect") return;
+    const fd = new FormData();
+    fd.set("id", target.prospectId);
+    startOpening(async () => {
+      const r = await openProspectChatAction({}, fd); // redireciona para a conversa
+      if (r?.error) setError(r.error);
+    });
+  }
+
   function chooseNumber(id: string) {
     setSessionId(id);
     if (rodizio) applySlot(info?.plan.slots.find((s) => s.id === id));
@@ -226,20 +244,22 @@ export function ScheduleDialog({
   const iso = fromBrt(date, time);
   const audio = rec.audio ? new File([rec.audio], "audio.webm", { type: rec.audio.type || "audio/webm" }) : kind === "audio" ? file : null;
   const media = kind === "audio" ? audio : kind === "texto" ? null : file;
-  const ready = !pending && !rec.recording && !!iso && (kind === "texto" ? !!text.trim() : !!media);
+  const ready = !pending && !rec.recording && (now || !!iso) && (kind === "texto" ? !!text.trim() : !!media);
 
   function submit() {
     setError(null);
     setDone(null);
-    if (!iso) return setError("Escolha a data e o horário.");
-    if (Date.parse(iso) < Date.now() - 60_000) return setError("Esse horário já passou. Escolha um horário no futuro.");
+    if (!now && !iso) return setError("Escolha a data e o horário.");
+    if (!now && Date.parse(iso) < Date.now() - 60_000) return setError("Esse horário já passou. Escolha um horário no futuro.");
+    if (now && number && number.status !== "conectado") return setError(`O número "${number.label}" não está conectado. Agende ou escolha outro número.`);
     const caption = kind === "audio" ? "" : text.trim();
     start(async () => {
       let message = "";
       if (target.kind === "prospect") {
         const fd = new FormData();
         fd.set("id", target.prospectId);
-        fd.set("scheduled_at", iso);
+        if (now) fd.set("agora", "1");
+        else fd.set("scheduled_at", iso);
         if (sessionId) fd.set("session_id", sessionId);
         fd.set("body", caption);
         if (media) fd.set("file", media);
@@ -252,23 +272,23 @@ export function ScheduleDialog({
         const fd = new FormData();
         fd.set("contact_id", target.contactId);
         fd.set("caption", caption);
-        fd.set("scheduled_at", iso);
+        if (!now) fd.set("scheduled_at", iso);
         if (sessionId) fd.set("session_id", sessionId);
         if (kind === "audio") fd.set("voice", "1");
         fd.set("file", media);
         const res = await fetch("/api/whatsapp/media", { method: "POST", body: fd });
         const j = await res.json().catch(() => ({}));
         if (!res.ok) return setError(j.error ?? "Falha ao agendar");
-        message = `Agendado para ${brDateTime(j.scheduled_at ?? iso)}.`;
+        message = j.scheduled_at ? `Agendado para ${brDateTime(j.scheduled_at)}.` : "Enviado para a fila do WhatsApp.";
       } else {
         const fd = new FormData();
         fd.set("contact_id", target.contactId);
         fd.set("body", caption);
-        fd.set("scheduled_at", iso);
+        if (!now) fd.set("scheduled_at", iso);
         if (sessionId) fd.set("session_id", sessionId);
         const r = await whatsappSendAction({}, fd);
         if (r.error) return setError(r.error);
-        message = r.message ?? "Mensagem agendada.";
+        message = r.message ?? (now ? "Mensagem enviada para a fila do WhatsApp." : "Mensagem agendada.");
       }
       setDone(message);
       onDone?.(message);
@@ -277,27 +297,40 @@ export function ScheduleDialog({
     });
   }
 
-  const label = "mb-1 block text-xs font-medium text-muted";
+  const label = "mb-0.5 block text-[11px] font-medium uppercase tracking-wide text-subtle";
   const today = toBrt(new Date().toISOString()).date;
+  const slotName = slot ? phoneTail(slot.phone) || slot.label : "";
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-end justify-center sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-label={`Agendar envio para ${name}`}>
+    <div className="fixed inset-0 z-[60] flex items-end justify-center sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-label={`${now ? "Enviar" : "Agendar"} mensagem para ${name}`}>
       <button type="button" className="absolute inset-0 bg-black/40 backdrop-blur-[1px]" aria-label="Fechar" onClick={onClose} />
-      <div className="relative flex max-h-[95dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-2xl border border-line bg-surface shadow-2xl sm:rounded-2xl">
-        <header className="flex items-start gap-3 border-b border-line px-5 py-4">
-          <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-500/10 text-accent"><AlarmClock className="h-5 w-5" /></span>
-          <div className="min-w-0 flex-1">
-            <h2 className="truncate text-lg font-semibold">
-              Agendar envio <span className="font-normal text-muted">· {name}</span>
-            </h2>
-            <p className="text-xs text-muted">O conteúdo é o que você preparar aqui. O sistema só envia na data e hora escolhidas.</p>
+      <div className="relative flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl border border-line bg-surface shadow-2xl sm:rounded-2xl">
+        <header className="flex items-center gap-2.5 border-b border-line px-4 py-2.5">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-500/10 text-accent">
+            {now ? <Send className="h-4 w-4" /> : <AlarmClock className="h-4 w-4" />}
+          </span>
+          <h2 className="min-w-0 flex-1 truncate font-semibold">
+            {now ? "Enviar mensagem" : "Agendar envio"} <span className="font-normal text-muted">· {name}</span>
+          </h2>
+          <div className="flex shrink-0 rounded-lg bg-surface-2 p-0.5 text-xs" role="group" aria-label="Quando enviar">
+            {(["agendar", "agora"] as const).map((w) => (
+              <button
+                key={w}
+                type="button"
+                aria-pressed={when === w}
+                onClick={() => setWhen(w)}
+                className={`rounded-md px-2.5 py-1 ${when === w ? "bg-surface font-medium text-accent-strong shadow-sm" : "text-muted hover:text-fg"}`}
+              >
+                {w === "agendar" ? "Agendar" : "Enviar agora"}
+              </button>
+            ))}
           </div>
-          <button type="button" className="icon-btn" aria-label="Fechar" onClick={onClose}><X className="h-5 w-5" /></button>
+          <button type="button" className="icon-btn h-8 w-8" aria-label="Fechar" onClick={onClose}><X className="h-4 w-4" /></button>
         </header>
 
-        <div className="space-y-4 overflow-y-auto px-5 py-4">
+        <div className="space-y-2.5 overflow-y-auto px-4 py-3">
           {/* tipo do conteúdo */}
-          <div className="grid grid-cols-4 gap-1 rounded-xl bg-surface-2 p-1" role="tablist" aria-label="Tipo de mensagem">
+          <div className="grid grid-cols-4 gap-1 rounded-lg bg-surface-2 p-0.5" role="tablist" aria-label="Tipo de mensagem">
             {KINDS.map(({ id, label: l, icon: Icon }) => (
               <button
                 key={id}
@@ -305,160 +338,155 @@ export function ScheduleDialog({
                 role="tab"
                 aria-selected={kind === id}
                 onClick={() => changeKind(id)}
-                className={`flex items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-sm transition ${kind === id ? "bg-surface font-medium text-accent-strong shadow-sm" : "text-muted hover:text-fg"}`}
+                className={`flex items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-sm transition ${kind === id ? "bg-surface font-medium text-accent-strong shadow-sm" : "text-muted hover:text-fg"}`}
               >
-                <Icon className="h-4 w-4 shrink-0" /> <span className="hidden sm:inline">{l}</span>
-                <span className="sm:hidden">{l === "Documento" ? "Doc." : l}</span>
+                <Icon className="h-3.5 w-3.5 shrink-0" /> {l === "Documento" ? "Doc." : l}
               </button>
             ))}
           </div>
 
-          {kind !== "audio" && (info?.quickReplies.length ?? 0) > 0 && (
-            <label className="block">
-              <span className={`${label} flex items-center gap-1`}><Zap className="h-3.5 w-3.5 text-accent" /> Usar resposta rápida</span>
-              <select
-                className="input"
-                defaultValue=""
-                onChange={(e) => {
-                  const q = info?.quickReplies.find((x) => x.id === e.target.value);
-                  if (q) setText(q.body);
-                  e.target.value = "";
-                }}
-              >
-                <option value="">— escolher —</option>
-                {info?.quickReplies.map((q) => <option key={q.id} value={q.id}>/{q.shortcut} · {q.title}</option>)}
+          <div className="grid gap-2 sm:grid-cols-2">
+            <label className="block min-w-0">
+              <span className={label}>Enviar pelo número</span>
+              <select value={sessionId} onChange={(e) => chooseNumber(e.target.value)} className="input py-1.5 text-sm" disabled={!info}>
+                {!info && <option>Carregando…</option>}
+                {info?.numbers.map((n) => (
+                  <option key={n.id} value={n.id}>
+                    {n.label}{n.phone ? ` (${phoneFmt(n.phone)})` : ""}{n.status !== "conectado" ? " · desconectado" : ""}
+                  </option>
+                ))}
               </select>
             </label>
-          )}
-
-          <label className="block">
-            <span className={label}>Enviar pelo número</span>
-            <select value={sessionId} onChange={(e) => chooseNumber(e.target.value)} className="input" disabled={!info}>
-              {!info && <option>Carregando…</option>}
-              {info?.numbers.map((n) => (
-                <option key={n.id} value={n.id}>
-                  {n.label}{n.phone ? ` (${phoneFmt(n.phone)})` : ""}{n.status !== "conectado" ? " · desconectado" : ""}
-                </option>
-              ))}
-            </select>
-            {number && number.status !== "conectado" && (
-              <span className="mt-1 block text-xs text-warning">Este número está desconectado: a mensagem sai quando ele reconectar.</span>
+            {kind !== "audio" && (info?.quickReplies.length ?? 0) > 0 && (
+              <label className="block min-w-0">
+                <span className={`${label} flex items-center gap-1`}><Zap className="h-3 w-3 text-accent" /> Resposta rápida</span>
+                <select
+                  className="input py-1.5 text-sm"
+                  defaultValue=""
+                  onChange={(e) => {
+                    const q = info?.quickReplies.find((x) => x.id === e.target.value);
+                    if (q) setText(q.body);
+                    e.target.value = "";
+                  }}
+                >
+                  <option value="">— escolher —</option>
+                  {info?.quickReplies.map((q) => <option key={q.id} value={q.id}>/{q.shortcut} · {q.title}</option>)}
+                </select>
+              </label>
             )}
-          </label>
+          </div>
+          {number && number.status !== "conectado" && (
+            <p className="text-xs text-warning">Este número está desconectado{now ? ": para enviar agora, escolha um número conectado." : ": a mensagem sai quando ele reconectar."}</p>
+          )}
 
           {/* conteúdo */}
           {kind === "audio" ? (
             rec.recording ? (
-              <div className="flex items-center gap-3 rounded-xl border border-danger/40 bg-danger/10 px-4 py-3">
+              <div className="flex items-center gap-3 rounded-lg border border-danger/40 bg-danger/10 px-3 py-2">
                 <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-danger" />
                 <span className="text-sm font-medium tabular-nums text-danger">Gravando {rec.mmss}</span>
                 <button type="button" onClick={rec.stop} className="btn-secondary btn-sm ml-auto"><Square className="h-3.5 w-3.5" /> Parar</button>
               </div>
             ) : audio ? (
-              <div className="flex items-center gap-2 rounded-xl border border-line bg-surface-2 px-3 py-2">
+              <div className="flex items-center gap-2 rounded-lg border border-line bg-surface-2 px-2 py-1.5">
                 <audio controls src={rec.audioSrc ?? preview ?? undefined} className="h-9 flex-1" />
                 <button type="button" className="icon-btn hover:text-danger" aria-label="Apagar áudio" onClick={() => { rec.discard(); pickFile(null); }}><Trash2 className="h-4 w-4" /></button>
               </div>
             ) : (
               <div className="flex flex-wrap gap-2">
-                <button type="button" onClick={rec.start} className="btn-primary" style={{ background: "#00a884" }}><Mic className="h-4 w-4" /> Gravar áudio</button>
-                <label className="btn-secondary cursor-pointer">
-                  <Paperclip className="h-4 w-4" /> Enviar arquivo de áudio
+                <button type="button" onClick={rec.start} className="btn-primary btn-sm" style={{ background: "#00a884" }}><Mic className="h-4 w-4" /> Gravar áudio</button>
+                <label className="btn-secondary btn-sm cursor-pointer">
+                  <Paperclip className="h-4 w-4" /> Arquivo de áudio
                   <input type="file" accept="audio/*" className="hidden" onChange={(e) => pickFile(e.target.files?.[0] ?? null)} />
                 </label>
               </div>
             )
           ) : (
             <>
-              {kind !== "texto" && (
-                <div>
-                  <span className={label}>{kind === "imagem" ? "Imagem" : "Documento"}</span>
-                  {file ? (
-                    <div className="flex items-center gap-3 rounded-xl border border-line bg-surface-2 p-2">
-                      {preview && file.type.startsWith("image/") ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img src={preview} alt="Prévia" className="h-16 w-16 rounded-lg object-cover" />
-                      ) : (
-                        <FileText className="h-8 w-8 text-accent" />
-                      )}
-                      <span className="min-w-0 flex-1 truncate text-sm">{file.name} <span className="text-xs text-subtle">({(file.size / 1024 / 1024).toFixed(1)} MB)</span></span>
-                      <button type="button" className="icon-btn hover:text-danger" aria-label="Remover arquivo" onClick={() => { pickFile(null); if (fileInput.current) fileInput.current.value = ""; }}><Trash2 className="h-4 w-4" /></button>
-                    </div>
-                  ) : (
-                    <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-line px-4 py-5 text-sm text-muted hover:border-brand-500 hover:text-accent-strong">
-                      <Paperclip className="h-4 w-4" /> Escolher {kind === "imagem" ? "imagem" : "documento"} (até 20 MB)
-                      <input
-                        ref={fileInput}
-                        type="file"
-                        accept={kind === "imagem" ? "image/jpeg,image/png,image/webp,image/gif" : DOC_ACCEPT}
-                        className="hidden"
-                        onChange={(e) => pickFile(e.target.files?.[0] ?? null)}
-                      />
-                    </label>
-                  )}
-                </div>
-              )}
-              <label className="block">
-                <span className={label}>{kind === "texto" ? "Mensagem" : "Legenda (opcional)"}</span>
-                <textarea value={text} onChange={(e) => setText(e.target.value)} rows={kind === "texto" ? 4 : 2} maxLength={4096} className="input" placeholder={kind === "texto" ? "Olá, {{nome}}! …" : ""} />
-              </label>
+              {kind !== "texto" &&
+                (file ? (
+                  <div className="flex items-center gap-2 rounded-lg border border-line bg-surface-2 p-1.5">
+                    {preview && file.type.startsWith("image/") ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={preview} alt="Prévia" className="h-10 w-10 rounded object-cover" />
+                    ) : (
+                      <FileText className="h-6 w-6 text-accent" />
+                    )}
+                    <span className="min-w-0 flex-1 truncate text-sm">{file.name} <span className="text-xs text-subtle">({(file.size / 1024 / 1024).toFixed(1)} MB)</span></span>
+                    <button type="button" className="icon-btn h-8 w-8 hover:text-danger" aria-label="Remover arquivo" onClick={() => { pickFile(null); if (fileInput.current) fileInput.current.value = ""; }}><Trash2 className="h-4 w-4" /></button>
+                  </div>
+                ) : (
+                  <label className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-line px-3 py-2.5 text-sm text-muted hover:border-brand-500 hover:text-accent-strong">
+                    <Paperclip className="h-4 w-4" /> Escolher {kind === "imagem" ? "imagem" : "documento"} (até 20 MB)
+                    <input
+                      ref={fileInput}
+                      type="file"
+                      accept={kind === "imagem" ? "image/jpeg,image/png,image/webp,image/gif" : DOC_ACCEPT}
+                      className="hidden"
+                      onChange={(e) => pickFile(e.target.files?.[0] ?? null)}
+                    />
+                  </label>
+                ))}
+              <textarea
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                rows={kind === "texto" ? 3 : 2}
+                maxLength={4096}
+                className="input text-sm"
+                aria-label={kind === "texto" ? "Mensagem" : "Legenda"}
+                placeholder={kind === "texto" ? "Mensagem… use {{nome}} ou {{empresa}}" : "Legenda (opcional)"}
+              />
               {hasPlaceholders(text) && (
-                <p className="text-xs text-muted">Marcadores como <span className="font-mono">{"{{nome}}"}</span> e <span className="font-mono">{"{{empresa}}"}</span> são trocados pelo nome da lead e pela razão social na hora do envio.</p>
+                <p className="text-[11px] text-muted">{"{{nome}}"} e {"{{empresa}}"} são trocados pelo nome da lead e pela razão social no envio.</p>
               )}
             </>
           )}
 
           {/* quando */}
-          <div className="grid grid-cols-2 gap-3">
-            <label className="block">
-              <span className={label}>Data</span>
-              <input type="date" value={date} min={today} onChange={(e) => setDate(e.target.value)} className="input" />
-            </label>
-            <label className="block">
-              <span className={label}>Horário</span>
-              <input type="time" value={time} onChange={(e) => setTime(e.target.value)} className="input" />
-            </label>
-          </div>
-
-          <div className="space-y-2 rounded-xl border border-line p-3">
-            <label className="flex cursor-pointer items-start gap-2 text-sm">
-              <input type="checkbox" checked={rodizio} onChange={(e) => setRodizio(e.target.checked)} className="mt-0.5 h-4 w-4 accent-brand-500" />
-              <span>
-                <span className="inline-flex items-center gap-1 font-medium"><ListOrdered className="h-4 w-4 text-accent" /> Rodízio</span>
-                : próximo número e horário logo depois do último agendamento
-              </span>
-            </label>
-            <label className="flex flex-wrap items-center gap-2 text-sm">
-              <span className="inline-flex items-center gap-1 text-muted"><Timer className="h-4 w-4" /> Intervalo entre as mensagens de cada número</span>
-              <select value={interval} onChange={(e) => setIntervalMin(e.target.value)} className="input w-auto py-1 text-sm" aria-label="Intervalo do rodízio">
-                {INTERVAL_PRESETS.map((n) => <option key={n} value={n}>{n} min</option>)}
-                <option value="45">45 min</option>
-                <option value="60">1 hora</option>
-              </select>
-            </label>
-            {rodizio && slot && (
-              <p className="text-xs text-muted">
-                {slot.last ? (
-                  <>Último agendamento deste número ({phoneTail(slot.phone) || slot.label}): {brDateTime(slot.last)}. Sugerido {interval} min depois, </>
-                ) : (
-                  <>Nenhum agendamento ainda neste número ({phoneTail(slot.phone) || slot.label}). Sugerido o primeiro horário livre, </>
-                )}
-                na fila do número {phoneTail(slot.phone) || slot.label}.
-                {info && info.plan.slots.length > 1 && <> (escala do rodízio: {info.plan.slots.map((s) => phoneTail(s.phone) || s.label).join(", ")})</>}
-                {" "}Sempre das {WINDOW_LABEL}.
-              </p>
-            )}
-            {loadError && <p className="text-xs text-danger">{loadError}</p>}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            {([["Amanhã", 1], ["3 dias", 3], ["7 dias", 7], ["15 dias", 15], ["30 dias", 30]] as const).map(([l, n]) => (
-              <button key={l} type="button" className="chip" onClick={() => { setRodizio(false); setDate(addDays(today, n)); }}>
-                {l}
-              </button>
-            ))}
-            <span className="ml-1 text-sm text-muted">{weekday(date)}</span>
-          </div>
+          {!now && (
+            <div className="space-y-2 rounded-lg border border-line p-2.5">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-[1fr_1fr_auto]">
+                <label className="block min-w-0">
+                  <span className={label}>Data · {weekday(date)}</span>
+                  <input type="date" value={date} min={today} onChange={(e) => setDate(e.target.value)} className="input py-1.5 text-sm" />
+                </label>
+                <label className="block min-w-0">
+                  <span className={label}>Horário</span>
+                  <input type="time" value={time} onChange={(e) => setTime(e.target.value)} className="input py-1.5 text-sm" />
+                </label>
+                <label className="col-span-2 flex items-center gap-2 sm:col-span-1 sm:block">
+                  <span className={`${label} flex items-center gap-1`}><Timer className="h-3 w-3" /> Intervalo</span>
+                  <select value={interval} onChange={(e) => setIntervalMin(e.target.value)} className="input py-1.5 text-sm" aria-label="Intervalo entre as mensagens de cada número">
+                    {INTERVAL_PRESETS.map((n) => <option key={n} value={n}>{n} min</option>)}
+                    <option value="45">45 min</option>
+                    <option value="60">1 hora</option>
+                  </select>
+                </label>
+              </div>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                <label className="flex cursor-pointer items-center gap-1.5 text-sm font-medium">
+                  <input type="checkbox" checked={rodizio} onChange={(e) => setRodizio(e.target.checked)} className="h-4 w-4 accent-brand-500" />
+                  <ListOrdered className="h-4 w-4 text-accent" /> Rodízio
+                </label>
+                <span className="flex flex-wrap gap-1">
+                  {([["Amanhã", 1], ["3d", 3], ["7d", 7], ["15d", 15], ["30d", 30]] as const).map(([l, n]) => (
+                    <button key={l} type="button" className="chip px-2 py-0.5 text-xs" onClick={() => { setRodizio(false); setDate(addDays(today, n)); }}>
+                      {l}
+                    </button>
+                  ))}
+                </span>
+              </div>
+              {rodizio && slot && (
+                <p className="text-[11px] leading-snug text-muted">
+                  Próximo número e horário livre: fila do {slotName}
+                  {slot.last ? <>, último às {brDateTime(slot.last)} + {interval} min</> : <>, sem agendamentos ainda</>}
+                  {info && info.plan.slots.length > 1 && <> · escala: {info.plan.slots.map((x) => phoneTail(x.phone) || x.label).join(", ")}</>}
+                  {" "}· {WINDOW_LABEL}.
+                </p>
+              )}
+              {loadError && <p className="text-xs text-danger">{loadError}</p>}
+            </div>
+          )}
 
           {target.kind === "prospect" && (
             <label className="flex flex-wrap items-center gap-2 text-sm">
@@ -474,10 +502,15 @@ export function ScheduleDialog({
           {done && <p className="flex items-center gap-1.5 text-sm text-success"><CircleCheck className="h-4 w-4 shrink-0" /> {done}</p>}
         </div>
 
-        <footer className="flex justify-between gap-2 border-t border-line px-5 py-3">
-          <button type="button" className="btn-secondary" onClick={onClose}>Cancelar</button>
-          <button type="button" className="btn-primary" disabled={!ready} onClick={submit}>
-            {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <AlarmClock className="h-4 w-4" />} Agendar
+        <footer className="flex items-center gap-2 border-t border-line px-4 py-2.5">
+          <button type="button" className="btn-secondary btn-sm" onClick={onClose}>Cancelar</button>
+          {target.kind === "prospect" && (
+            <button type="button" className="btn-ghost btn-sm" onClick={openChat} disabled={opening} title="Abrir a conversa completa na tela de WhatsApp">
+              {opening ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ExternalLink className="h-3.5 w-3.5" />} Conversa
+            </button>
+          )}
+          <button type="button" className="btn-primary ml-auto" disabled={!ready} onClick={submit} style={now ? { background: "#00a884" } : undefined}>
+            {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : now ? <Send className="h-4 w-4" /> : <AlarmClock className="h-4 w-4" />} {now ? "Enviar" : "Agendar"}
           </button>
         </footer>
       </div>
