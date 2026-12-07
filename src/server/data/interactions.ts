@@ -5,7 +5,7 @@ import { fromDbError, notFound } from "../errors";
 export interface Interaction {
   id: string;
   contact_id: string;
-  type: "nota" | "ligacao" | "email" | "reuniao" | "whatsapp";
+  type: "nota" | "ligacao" | "email" | "reuniao" | "whatsapp" | "instagram";
   direction: "entrada" | "saida" | "interna";
   body: string;
   status: string | null;

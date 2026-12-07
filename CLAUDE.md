@@ -60,6 +60,14 @@ Realtime), Tailwind CSS.
    plataforma altera). QR, fila e interações têm `session_id` com FK composta
    (tenant_id, id). O worker tem uma conexão por número e prefixa as chaves
    dos números extras com `s:<session_id>:`.
+   Instagram Direct (API oficial da Meta): `src/server/admin/instagram.ts`
+   usa service_role. Conectar/desconectar/enviar: tenant da sessão (contato
+   lido antes com o cliente do usuário). Webhook (`/api/instagram/webhook`):
+   só com assinatura `X-Hub-Signature-256` válida, tenant = dono da conta em
+   `instagram_accounts.ig_user_id`. Token em `instagram_tokens` cifrado
+   (AES-256-GCM, HKDF por tenant + AAD), sem policy para usuários.
+   `contacts.instagram_id/_username` só o servidor grava
+   (`app.guard_instagram_columns`).
    Suspensão de cliente (`tenants.suspended_at`, via
    `public.platform_set_tenant_suspended()`): `app.current_tenant_id()` devolve
    NULL para usuários do cliente suspenso, então todo RLS nega; o worker pausa

@@ -11,7 +11,7 @@ const POLL_MS = 8_000;
 
 interface Payload {
   numbers: AlertNumber[];
-  lastInbound: { id: string; at: string; contact_id: string; contact: string; preview: string } | null;
+  lastInbound: { id: string; channel?: "whatsapp" | "instagram"; at: string; contact_id: string; contact: string; preview: string } | null;
 }
 
 function notify(title: string, body: string, tag: string, href: string) {
@@ -85,7 +85,7 @@ export function LiveAlerts({ enabled }: { enabled: boolean }) {
         } else if (li && li.id !== lastInbound.current) {
           lastInbound.current = li.id;
           if (soundEnabled()) playMessageSound();
-          if (document.hidden) notify(li.contact, li.preview, `msg-${li.contact_id}`, `/whatsapp?contato=${li.contact_id}`);
+          if (document.hidden) notify(li.channel === "instagram" ? `${li.contact} (Instagram)` : li.contact, li.preview, `msg-${li.contact_id}`, `/${li.channel === "instagram" ? "instagram" : "whatsapp"}?contato=${li.contact_id}`);
         }
       } catch {
         /* sem rede: tenta no próximo ciclo */

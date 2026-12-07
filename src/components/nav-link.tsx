@@ -14,6 +14,7 @@ import {
   Users,
   type LucideIcon,
 } from "lucide-react";
+import { InstagramIcon } from "./instagram-icon";
 
 export const NAV: { href: string; label: string; icon: LucideIcon }[] = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -22,6 +23,7 @@ export const NAV: { href: string; label: string; icon: LucideIcon }[] = [
   { href: "/tarefas", label: "Tarefas", icon: ListTodo },
   { href: "/whatsapp", label: "WhatsApp", icon: MessageCircle },
   { href: "/whatsapp/agendadas", label: "Agendadas", icon: CalendarClock },
+  { href: "/instagram", label: "Instagram", icon: InstagramIcon },
   { href: "/atendimento-ia", label: "Atendimento IA", icon: Bot },
   { href: "/equipe", label: "Equipe", icon: UserCog },
   { href: "/configuracoes", label: "Configurações", icon: Settings },
