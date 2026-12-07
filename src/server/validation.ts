@@ -235,3 +235,9 @@ export const contactFieldSchema = z.strictObject({
   type: z.enum(FIELD_TYPES),
   options: z.array(z.string().trim().min(1).max(60)).max(30).optional(),
 });
+
+/** Resposta no Instagram Direct (limite da Meta: 1000 caracteres). */
+export const instagramSendSchema = z.strictObject({
+  contact_id: uuid,
+  body: z.string().trim().min(1, "Escreva a mensagem").max(1000, "O Instagram aceita até 1000 caracteres"),
+});
