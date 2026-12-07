@@ -45,6 +45,7 @@ import {
 } from "../../actions";
 import { LiveTimeline } from "./live-timeline";
 import { displayName } from "@/shared/contact-name";
+import { InstagramIcon } from "@/components/instagram-icon";
 
 const TYPE_ICON: Record<string, LucideIcon> = {
   nota: StickyNote,
@@ -52,6 +53,7 @@ const TYPE_ICON: Record<string, LucideIcon> = {
   email: Mail,
   reuniao: Users,
   whatsapp: MessageCircle,
+  instagram: InstagramIcon,
 };
 
 export default async function ContatoPage({ params }: PageProps<"/contatos/[id]">) {

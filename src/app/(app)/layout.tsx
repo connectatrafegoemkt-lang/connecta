@@ -75,7 +75,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
     "/dashboard",
     ...(seesContacts ? ["/contatos", "/funil"] : []),
     "/tarefas",
-    ...(can(ctx, "whatsapp.ver") ? ["/whatsapp", "/whatsapp/agendadas"] : []),
+    ...(can(ctx, "whatsapp.ver") ? ["/whatsapp", "/whatsapp/agendadas", "/instagram"] : []),
     ...(can(ctx, "ia.configurar") ? ["/atendimento-ia"] : []),
     ...(can(ctx, "equipe.gerenciar") ? ["/equipe"] : []),
     "/configuracoes",

@@ -25,6 +25,7 @@ export const interactionLabel: Record<string, string> = {
   email: "E-mail",
   reuniao: "Reunião",
   whatsapp: "WhatsApp",
+  instagram: "Instagram",
 };
 
 const TZ = "America/Sao_Paulo";
