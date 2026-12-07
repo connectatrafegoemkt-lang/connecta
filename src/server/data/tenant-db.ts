@@ -20,6 +20,8 @@ export const TENANT_TABLES = [
   "departments",
   "member_departments",
   "contact_fields",
+  "instagram_accounts",
+  // instagram_tokens também fica de fora: só o servidor (service_role) acessa.
   // whatsapp_auth_keys fica DE FORA de propósito: só o worker acessa.
 ] as const;
 export type TenantTable = (typeof TENANT_TABLES)[number];
